@@ -1,0 +1,13 @@
+[package]
+name = "paper-typoster"
+version = "0.1.0"
+entrypoint = "paper-typoster.typ"
+authors = ["xwysyy"]
+license = "MIT"
+description = "Academic conference poster template for Typst, with automatic column balancing and a layout checker."
+repository = "https://github.com/xwysyy/Paper-Typoster"
+keywords = ["poster", "academic", "research", "touying"]
+categories = ["components"]
+disciplines = ["computer-science"]
+compiler = "0.14.0"
+exclude = ["docs/", "tests/", "tools/", "assets/", "examples/", "AGENTS.md"]
