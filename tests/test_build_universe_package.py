@@ -47,6 +47,15 @@ FILES = {
 }
 
 
+class ReadmeQuickStartTest(unittest.TestCase):
+    def test_typst_quick_start_blocks_match(self):
+        fence = re.compile(rb"^```typst\n(.*?)^```$", re.MULTILINE | re.DOTALL)
+        english = fence.findall((ROOT / "README.md").read_bytes())
+        chinese = fence.findall((ROOT / "README-zh.md").read_bytes())
+        self.assertEqual(len(english), 1, "Expected one Typst quick-start block in README.md")
+        self.assertEqual(chinese, english, "README-zh.md must match the Typst quick start in README.md")
+
+
 class BuildUniversePackageTest(unittest.TestCase):
     def setUp(self):
         temporary = tempfile.TemporaryDirectory(prefix="paper-typoster-package-test-")
@@ -150,6 +159,7 @@ class BuildUniversePackageTest(unittest.TestCase):
     def test_universe_unsafe_readme_patterns_fail(self):
         cases = (
             ("\ntypst compile --root . examples/poster.typ", "repo-only Typst command"),
+            ("\ntypst eval --in examples/poster.typ 1", "repo-only Typst command"),
             ("\n[Docs](./docs/TESTING.md)", "links outside the package"),
             ("\n[Example](https://github.com/xwysyy/Paper-Typoster/blob/main/examples/poster.typ)", "commit SHA"),
             ("\n`@preview/paper-typoster:0.1.0`", "must reference only"),

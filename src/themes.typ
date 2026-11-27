@@ -64,7 +64,7 @@
       if field not in theme {
         panic("Paper-Typoster theme dictionary is missing field `" + field + "`")
       }
-      if theme.at(field) in (none, auto) {
+      if type(theme.at(field)) != color {
         panic("Paper-Typoster theme field `" + field + "` requires a color")
       }
     }

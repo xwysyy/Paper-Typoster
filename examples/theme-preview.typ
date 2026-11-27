@@ -34,7 +34,7 @@
 
     #textbox([*Input.* One reading per sensor.], [*Output.* An estimate of drift.])
 
-    The detector converts samples -> alerts. The source condition `error <= limit` retains its literal operators.
+    The detector converts samples -> alerts. It keeps a reading when `error <= limit`.
 
     ```text
     sample -> update(window)

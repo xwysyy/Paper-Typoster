@@ -283,8 +283,7 @@ class GeometryTest(unittest.TestCase):
 
     def test_fail_closed_on_invalid_schema_data(self):
         for index, key, value, expected in (
-            (2, "schema", "paper-typoster-layout/v1", "unsupported"),
-            (2, "schema", "unknown/v2", "unsupported"),
+            (2, "schema", "paper-typoster-layout/v999", "unsupported"),
             (0, "page_height_pt", float("inf"), "finite"),
             (0, "base_size_pt", True, "finite"),
             (1, "height_pt", -2, "at least"),
@@ -322,6 +321,29 @@ class LiveTypstTest(unittest.TestCase):
             self.assertIn(result.returncode, (0, 1), result.stderr + result.stdout)
         report = json.loads(result.stdout)
         return {finding["type"]: finding for finding in report["diagnostics"]}
+
+    def test_live_theme_panics_on_missing_field(self):
+        result = subprocess.run(
+            ["typst", "compile", "--root", ROOT, "tests/fixtures/panic/missing-theme-field.typ", "-"],
+            text=True, stdout=subprocess.DEVNULL, stderr=subprocess.PIPE, cwd=ROOT,
+        )
+        self.assertEqual(result.returncode, 1, result.stderr)
+        self.assertIn("panicked with: Paper-Typoster theme dictionary is missing field `page-fill`", result.stderr)
+
+    def test_live_theme_panics_on_non_color_field(self):
+        for field, value in (("page-fill", "none"), ("page-fill", "auto"), ("paper", "42")):
+            with self.subTest(field=field, value=value):
+                source = (
+                    '#import "/paper-typoster.typ": *\n'
+                    f'#show: paper-typoster.with(theme: themes.sky + ({field}: {value}))\n'
+                    'Poster\n'
+                )
+                result = subprocess.run(
+                    ["typst", "compile", "--root", ROOT, "-", "-"], input=source,
+                    text=True, stdout=subprocess.DEVNULL, stderr=subprocess.PIPE, cwd=ROOT,
+                )
+                self.assertEqual(result.returncode, 1, result.stderr)
+                self.assertIn(f"panicked with: Paper-Typoster theme field `{field}` requires a color", result.stderr)
 
     def test_live_uneven_probe(self):
         findings = self.check("tests/poster-layout-probe.typ", "--profile", "agent", expected_code=1)

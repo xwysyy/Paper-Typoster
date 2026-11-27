@@ -148,7 +148,7 @@
       right-title: [Recorded outputs],
     )
 
-    The sample is designed to exercise layout behavior. The numbers below describe this synthetic exercise and can be replaced with results from a real study.
+    We summarize the fill spread within each profile to see whether adding tables, figures, or code changes the advantage of measuring section heights.
   ],
 
   poster-section[Boundary selection][
@@ -163,7 +163,7 @@
         return cuts -> render columns
     ```
 
-    In regular text, measure -> partition -> render describes the three stages of the workflow. Literal operators remain visible inside code.
+    The workflow follows measure -> partition -> render. The final cuts determine which consecutive sections appear in each rendered column.
 
     #textbox(
       [*Column data.* The stored range identifies which sections contribute to a column's height.],

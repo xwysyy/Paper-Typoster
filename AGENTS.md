@@ -52,9 +52,4 @@ scripts/check-theme-contrast
 python3 -m unittest discover -s tests -v
 ```
 
-For visual changes, render with the deterministic fonts and compare the baseline. Review the matching CI artifact for intentional changes, adopt it with `scripts/adopt-baseline`, and refresh the README images with `scripts/gen-previews`. Check the packaged template and README quick start through the local package resolver before release.
-
-```bash
-scripts/render-visuals /tmp/pt-visual-current
-scripts/compare-png tests/visual-baseline /tmp/pt-visual-current --diff-dir /tmp/pt-visual-diff
-```
+For visual changes, follow the [visual comparison commands](docs/TESTING.md#visual-comparison) and the [baseline adoption and preview workflow](docs/CUSTOMIZATION.md#visual-regression-and-previews). Check the packaged template and README quick start through the local package resolver before release.

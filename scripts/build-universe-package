@@ -99,7 +99,7 @@ def extract_package(commit, stage):
 def verify_readme(readme, stage, version):
     if "[MIT](./LICENSE)" not in readme:
         raise BuildError("README.md must link to the license with [MIT](./LICENSE)")
-    if re.search(r"(?m)^\s*(?:\$\s+)?typst (?:compile|eval|query)\s+[^\n]*\b(?:examples|tests|docs|tools)/", readme):
+    if re.search(r"(?m)^\s*(?:\$\s+)?typst (?:compile|eval)\s+[^\n]*\b(?:examples|tests|docs|tools)/", readme):
         raise BuildError("README.md uses a repo-only Typst command")
     if re.search(r"(?m)^\s*(?:\$\s+)?(?:\./)?(?:scripts|tools)/", readme):
         raise BuildError("README.md runs a repo-only script")

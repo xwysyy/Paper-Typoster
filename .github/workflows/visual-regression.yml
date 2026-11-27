@@ -4,13 +4,11 @@ on:
   push:
     branches: [main]
     paths-ignore:
-      - README-zh.md
       - CHANGELOG.md
       - AGENTS.md
       - docs/**
   pull_request:
     paths-ignore:
-      - README-zh.md
       - CHANGELOG.md
       - AGENTS.md
       - docs/**
@@ -41,8 +39,21 @@ jobs:
 
       - name: Compile with the staged package
         run: |
+          python3 - "$RUNNER_TEMP/quick-start.typ" <<'PY'
+          import re
+          import sys
+          from pathlib import Path
+
+          fence = re.compile(rb"^```typst\n(.*?)^```$", re.MULTILINE | re.DOTALL)
+          english = fence.findall(Path("README.md").read_bytes())
+          chinese = fence.findall(Path("README-zh.md").read_bytes())
+          assert len(english) == 1, "Expected one Typst quick-start block in README.md"
+          assert chinese == english, "README-zh.md must have the same Typst quick-start block as README.md"
+          Path(sys.argv[1]).write_bytes(english[0])
+          PY
           typst compile --root . --ignore-system-fonts template/main.typ "$RUNNER_TEMP/template.pdf"
-          typst compile --root . --ignore-system-fonts tests/fixtures/readme-quick-start.typ "$RUNNER_TEMP/quick-start.pdf"
+          typst compile --root "$RUNNER_TEMP" --ignore-system-fonts \
+            "$RUNNER_TEMP/quick-start.typ" "$RUNNER_TEMP/quick-start.pdf"
           typst init @preview/paper-typoster:0.2.0 "$RUNNER_TEMP/initialized-poster"
           typst compile --root "$RUNNER_TEMP/initialized-poster" --ignore-system-fonts \
             "$RUNNER_TEMP/initialized-poster/main.typ" "$RUNNER_TEMP/initialized-poster.pdf"

@@ -59,16 +59,11 @@ The checker can identify explicit base sizes and margins below the defaults. Age
 
 ## Visual regression and previews
 
-Render the full regression set and compare it locally:
-
-```bash
-scripts/render-visuals /tmp/pt-visual-current
-scripts/compare-png tests/visual-baseline /tmp/pt-visual-current --diff-dir /tmp/pt-visual-diff
-```
+To render and compare the full regression set locally, follow the [visual comparison commands](TESTING.md#visual-comparison).
 
 `render-visuals` enables `visual-ci=true` and defaults to 48 PPI. It renders the two main examples and a compact selection of theme previews covering all six themes and both heading styles. It publishes the set after every compile succeeds. The compact preview can also be compiled on its own with `--input theme=forest --input header-style=open`.
 
-The first baseline can be rendered locally with the CI font settings. Once the first branch CI run has produced `visual-current`, use GitHub CLI authentication to adopt the CI render for the commit you intend to review. The default command selects a matching run for the current branch. Pass a run ID to choose a particular run.
+Review the `visual-current` artifact before adopting an intentional change. With no run ID, `scripts/adopt-baseline` uses the authenticated GitHub CLI to check the latest `visual-regression` run on the current branch and requires that it be completed and match local `HEAD`. Pass a run ID to adopt the artifact from another run.
 
 ```bash
 scripts/adopt-baseline
@@ -78,7 +73,7 @@ scripts/gen-previews
 
 `gen-previews` copies the two main baseline posters to `assets/preview.png` and `assets/preview-sunset.png`. Review the changed images and confirm the contents before including a baseline update. The root `thumbnail.png` depicts the initialized starter. Regenerate it from the initialized `main.typ` through a local package path when the starter changes.
 
-The `visual-regression` workflow runs on pushes to `main` and on pull requests that affect the build, tests, or rendering. Both jobs pin Typst 0.15.0. `package-shape` stages the allowlist and compiles the starter, the README quick start, and an initialized project. `render` checks the default examples before installing the CI fonts, then runs unit, contrast, layout, API, panic, and visual regression checks. On failure it uploads available current renders and comparison images.
+The `visual-regression` workflow runs on pushes to `main` and on pull requests that affect the build, tests, or rendering. Both jobs pin Typst 0.15.0. `package-shape` stages the allowlist, checks that both READMEs contain the same quick-start code, and compiles the extracted quick start, the starter, and an initialized project. `render` checks the default examples before installing the CI fonts, then runs unit, contrast, layout, API, panic, and visual regression checks. If the `render` job fails after rendering, the workflow uploads `visual-current` and any available `visual-diff` images. [Visual regression workflow](../.github/workflows/visual-regression.yml)
 
 ## Universe release staging
 
@@ -90,13 +85,13 @@ scripts/build-universe-package /tmp/pt-package-path/preview/paper-typoster/0.2.0
 
 The builder stages the MIT license, English README, `typst.toml`, `thumbnail.png`, `paper-typoster.typ`, `src/`, and `template/` from Git. Tests, examples, preview assets, development scripts, and supplementary docs stay in the source repository. The builder validates the manifest and the versioned imports in the README and starter. The English README links to tagged source material and uses commands available to package consumers. A successful build prints the commit, output path, file count, byte count, and tree SHA-256.
 
-Verify user-facing entry points through the package resolver:
+To verify the user-facing entry points through the package resolver, save the Typst quick-start block from `README.md` to `/tmp/pt-quick-start.typ` and run the following commands.
 
 ```bash
 typst compile --root . --package-path /tmp/pt-package-path --ignore-system-fonts \
   template/main.typ /tmp/pt-template.pdf
-typst compile --root . --package-path /tmp/pt-package-path --ignore-system-fonts \
-  tests/fixtures/readme-quick-start.typ /tmp/pt-quick-start.pdf
+typst compile --root /tmp --package-path /tmp/pt-package-path --ignore-system-fonts \
+  /tmp/pt-quick-start.typ /tmp/pt-quick-start.pdf
 typst init --package-path /tmp/pt-package-path @preview/paper-typoster:0.2.0 /tmp/pt-init
 typst compile --root /tmp/pt-init --package-path /tmp/pt-package-path \
   --ignore-system-fonts /tmp/pt-init/main.typ /tmp/pt-initialized.pdf

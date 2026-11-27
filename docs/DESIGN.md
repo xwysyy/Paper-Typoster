@@ -4,7 +4,7 @@ Paper-Typoster measures content at compile time to select column breaks. The sam
 
 ## Visual grammar
 
-The five theme fields are `sea` (primary ink and dark paint), `sky` (accent), `skyll` (light component fill), `paper` (ink on dark paint), and `page-fill` (page background). The six built-in palettes follow xwysyy-typst 0.5.0. Two AA contrast pairs cover both kinds of section header: `paper` on `sea` and `sea` on `page-fill`.
+The five theme fields are `sea` (primary ink and dark paint), `sky` (accent), `skyll` (light component fill), `paper` (ink on dark paint), and `page-fill` (page background). Two AA contrast pairs cover both kinds of section header: `paper` on `sea` and `sea` on `page-fill`.
 
 The title band has a centered text stack with optional logos to either side. Left and right logo and footer slots refer to the physical page edges in both text directions. Each title line has its own spacing. The conference uses bold `heading-font` at `1.05em`, the title uses extra-bold `heading-font` at `2.8em`, the subtitle uses semibold at `1.45em`, the authors use regular at `1.75em`, and the affiliations use `1.45em`. The subtitle and affiliations have subdued grayscale ink.
 
@@ -36,7 +36,7 @@ The checker queries the four labels below. A measurement pass does not insert re
 
 The grid's `splits` start at 0, end at `section_count`, and give the boundaries of `columns`. `section_heights_pt` holds each section's height at its assigned width. `section_heights_by_column_pt` holds the full matrix, with one row per column and one entry per section. The checker uses the matrix to evaluate reassignment across unequal widths.
 
-Each column records `index`, `start`, `end`, `section_count`, `x_pt`, `y_pt`, `width_pt`, `natural_height_pt`, `rendered_height_pt`, `shortfall_vs_max_pt`, `fill_ratio`, and `overflow_pt`. Shortfall compares natural height to the tallest natural column. Fill compares rendered height to the available column height. `fit` includes `state`, `max_fill_ratio`, `min_fill_ratio`, `range_ratio`, and `page_overflow_ratio`. The range is the difference between maximum and minimum fill. Page overflow expresses the excess over the available space as a fraction of full page height.
+Each column records `index`, `start`, `end`, `section_count`, `x_pt`, `y_pt`, `width_pt`, `natural_height_pt`, `rendered_height_pt`, `shortfall_vs_max_pt`, `fill_ratio`, and `overflow_pt`. Shortfall compares natural height to the tallest natural column. The fill ratio is the rendered height divided by `available_height_pt`. When `available_height_pt` is zero, both the exporter and the checker use `page_height_pt` as the denominator. `fit` includes `state`, `max_fill_ratio`, `min_fill_ratio`, `range_ratio`, and `page_overflow_ratio`. The range is the difference between maximum and minimum fill. Page overflow expresses the excess over the available space as a fraction of full page height.
 
 | Fit state | Meaning |
 | --- | --- |

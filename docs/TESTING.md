@@ -46,7 +46,7 @@ Pass `--rules FILE` to either command to override selected defaults with TOML. F
 | `empty_section` | Error | Error | A section is marked empty or body height is at most 0.01 pt. `add_content`. |
 | `invalid_fit_state` | Error | Error | A recognized fit state contradicts its measurements. `report_bug`. |
 | `telemetry_missing` | Error | Error | Page, grid, or expected grid section telemetry is missing. `use_poster_grid`. |
-| `render_telemetry_mismatch` | Error | Error | Body ink appears outside the reported layout regions. `report_bug`. |
+| `render_telemetry_mismatch` | Error | Error | Body ink outside the measured layout reaches the noise threshold, or the rasterized PNG width or height differs from telemetry by more than one pixel. `report_bug`. |
 | `column_imbalance` | Warning | Error | A column falls short of the tallest by at least 12 em and 22%. `rebalance_columns`. |
 | `edge_ink` | Warning | Error | Ink enters the outer margin region or exceeds the row-peak threshold there. `trim_or_wrap_wide_content`. |
 | `gutter_ink` | Warning | Error | Ink intrudes into a vertical column gutter. `trim_or_wrap_wide_content`. |
@@ -60,7 +60,9 @@ Pass `--rules FILE` to either command to override selected defaults with TOML. F
 
 The pixel stage uses the page fill from telemetry, with a border-color fallback when needed. It checks the page edge, the center of each vertical gutter, the reported boxes including standalone sections, and the body of each section. When a footer is present, the bottom margin is excluded from the edge test. The hollow-section check composites the card tint over the page fill and excludes the blended colors at rounded corners.
 
-Exit code `0` means the check passed, `1` means it found a failing diagnostic, and `2` means input or execution failed. Unknown schemas, missing required fields, non-finite measurements, negative dimensions, unknown fit states, and invalid splits are input errors. `--strict` treats warnings as failures. `--advisory` reports the findings without returning `1` and preserves exit code `2`. The JSON report contains a summary and a `diagnostics` array. Each diagnostic has a `type`, `severity`, `message`, and an `action` slug.
+The checker exits `0` when no diagnostic fails, `1` when a diagnostic fails, and `2` for input or execution errors. `--strict` treats warnings as failures. `--advisory` returns `0` while still reporting fail-level diagnostics and a `fail` summary when applicable. Corrupt input and other input or execution errors still return `2`.
+
+The JSON diagnostic report contains a summary and a `diagnostics` array. Each diagnostic has a `type`, `severity`, `message`, and an `action` slug. Unknown schemas, missing required fields, non-finite measurements, negative dimensions, unknown fit states, and invalid splits are input errors. With `--format json`, input and execution errors reported by the checker use the payload `{"schema": "paper-typoster-check/v2", "error": "<message>"}`.
 
 ## Fixtures
 
@@ -68,9 +70,9 @@ Exit code `0` means the check passed, `1` means it found a failing diagnostic, a
 | --- | --- |
 | `tests/test_poster_check.py` | Geometry policy, malformed telemetry, and live Typst and pixel checks. |
 | `tests/poster-layout-probe.typ` | Live intentionally imbalanced layout. The agent profile reports the imbalance. |
-| `tests/fixtures/` | Direct custom themes, asymmetric columns, A0, open headers, README quick start, and invalid layouts for pixel QA. |
+| `tests/fixtures/` | Direct custom themes, asymmetric columns, A0, open headers, and invalid layouts for pixel QA. |
 | `tests/fixtures/panic/` | Expected compiler failures for bad or missing themes, invalid headers or columns, empty sections or textboxes, invalid metrics, and invalid balance modes. |
-| `tests/test_build_universe_package.py` | Package shape, manifest and README validation, and committed-ref behavior in temporary Git repositories. |
+| `tests/test_build_universe_package.py` | Package shape, manifest and README validation, matching README quick starts, and committed-ref behavior in temporary Git repositories. |
 | `tests/test_render_visuals.py` | Visual render command and atomic publication behavior. |
 | `tests/visual-baseline/` | Raster references for the two main examples and compact theme cases. |
 
