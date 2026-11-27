@@ -8,11 +8,9 @@ Paper-Typoster 用 Typst 排版学术海报。模板先按候选列宽测量每�
 
 ## 预览
 
-| Sky 实底标题栏 | Sunset 开放式标题 |
-| --- | --- |
-| ![Sky 学术海报](https://raw.githubusercontent.com/xwysyy/Paper-Typoster/v0.2.0/assets/preview.png) | ![Sunset 学术海报](https://raw.githubusercontent.com/xwysyy/Paper-Typoster/v0.2.0/assets/preview-sunset.png) |
+![Sky 主题与实底标题栏的入门海报](https://raw.githubusercontent.com/xwysyy/Paper-Typoster/v0.2.0/thumbnail.png)
 
-两张海报使用同一份合成研究内容。[示例源码](https://github.com/xwysyy/Paper-Typoster/tree/v0.2.0/examples)
+上图为 `template/main.typ` 生成的三列 `a1-landscape` 入门海报（`sky` 主题、实底 `bar` 标题栏）。完整的 48 × 36 英寸会议海报源码见 [示例源码](https://github.com/xwysyy/Paper-Typoster/tree/v0.2.0/examples)。
 
 ## 快速开始
 
@@ -70,6 +68,8 @@ typst compile main.typ
 ## 主题
 
 `theme` 支持 `"sky"`、`"sunset"`、`"forest"`、`"midnight"`、`"violet"` 和 `"graphite"`。默认的 `header-style: "bar"` 将章节标题放在实底色栏中。`header-style: "open"` 将标题放在渐隐横线上方。
+
+![Sunset 主题与开放式标题预览](https://raw.githubusercontent.com/xwysyy/Paper-Typoster/v0.2.0/assets/preview-sunset-open.png)
 
 自定义主题通过字典传入，包含以下五个必填颜色。
 

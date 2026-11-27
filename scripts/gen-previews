@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Copy the two main poster renders into the README preview paths."""
+"""Copy compact README preview renders from the adopted visual baselines."""
 
 import argparse
 from pathlib import Path
@@ -10,8 +10,7 @@ import sys
 ROOT = Path(__file__).resolve().parents[1]
 BASELINE = ROOT / "tests" / "visual-baseline"
 PREVIEWS = {
-    "preview.png": "poster-sky.png",
-    "preview-sunset.png": "poster-sunset.png",
+    "preview-sunset-open.png": "theme-sunset-open.png",
 }
 
 
@@ -21,12 +20,14 @@ def main():
         for source in PREVIEWS.values():
             if not (BASELINE / source).is_file():
                 raise ValueError(f"missing visual baseline: {source}")
+        (ROOT / "assets").mkdir(exist_ok=True)
         for preview, source in PREVIEWS.items():
             shutil.copyfile(BASELINE / source, ROOT / "assets" / preview)
     except (OSError, ValueError) as exc:
         print(f"gen-previews: {exc}", file=sys.stderr)
         return 1
-    print("Updated assets/preview.png and assets/preview-sunset.png.")
+    names = ", ".join(f"assets/{name}" for name in PREVIEWS)
+    print(f"Updated {names}.")
     return 0
 
 

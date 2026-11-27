@@ -8,11 +8,9 @@ Requires Typst 0.15.0. The package has no Typst package dependencies.
 
 ## Preview
 
-| Sky with bar headers | Sunset with open headers |
-| --- | --- |
-| ![Sky conference poster](https://raw.githubusercontent.com/xwysyy/Paper-Typoster/v0.2.0/assets/preview.png) | ![Sunset conference poster](https://raw.githubusercontent.com/xwysyy/Paper-Typoster/v0.2.0/assets/preview-sunset.png) |
+![Paper-Typoster starter poster with sky theme and bar headers](https://raw.githubusercontent.com/xwysyy/Paper-Typoster/v0.2.0/thumbnail.png)
 
-Both posters use the same synthetic research example. [Example sources](https://github.com/xwysyy/Paper-Typoster/tree/v0.2.0/examples)
+Three-column `a1-landscape` starter (`sky` theme, `bar` section headers) from `template/main.typ`. Full 48 × 36 in conference examples live in [examples](https://github.com/xwysyy/Paper-Typoster/tree/v0.2.0/examples).
 
 ## Quick start
 
@@ -70,6 +68,8 @@ The default `48x36` preset is 48 × 36 inches. Additional US sizes are `60x36`, 
 ## Themes
 
 Set `theme` to `"sky"`, `"sunset"`, `"forest"`, `"midnight"`, `"violet"`, or `"graphite"`. With `header-style: "bar"` (the default), the section title sits on a solid bar. With `header-style: "open"`, it sits above a gradient rule.
+
+![Paper-Typoster sunset theme with open section headers](https://raw.githubusercontent.com/xwysyy/Paper-Typoster/v0.2.0/assets/preview-sunset-open.png)
 
 A custom theme is a dictionary of five required colors.
 

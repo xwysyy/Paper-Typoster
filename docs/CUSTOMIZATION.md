@@ -71,7 +71,7 @@ scripts/adopt-baseline <run-id>
 scripts/gen-previews
 ```
 
-`gen-previews` copies the two main baseline posters to `assets/preview.png` and `assets/preview-sunset.png`. Review the changed images and confirm the contents before including a baseline update. The root `thumbnail.png` depicts the initialized starter. Regenerate it from the initialized `main.typ` through a local package path when the starter changes.
+`gen-previews` copies the compact open-header theme baseline (`theme-sunset-open.png`) to `assets/preview-sunset-open.png`. Review the changed images and confirm the contents before including a baseline update. The root `thumbnail.png` depicts the initialized starter and serves as the main README preview. Regenerate it from the initialized `main.typ` through a local package path when the starter changes.
 
 The `visual-regression` workflow runs on pushes to `main` and on pull requests that affect the build, tests, or rendering. Both jobs pin Typst 0.15.0. `package-shape` stages the allowlist, checks that both READMEs contain the same quick-start code, and compiles the extracted quick start, the starter, and an initialized project. `render` checks the default examples before installing the CI fonts, then runs unit, contrast, layout, API, panic, and visual regression checks. If the `render` job fails after rendering, the workflow uploads `visual-current` and any available `visual-diff` images. [Visual regression workflow](../.github/workflows/visual-regression.yml)
 
