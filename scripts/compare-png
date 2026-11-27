@@ -1,0 +1,192 @@
+#!/usr/bin/env python3
+"""Compare raster outputs without an image library."""
+
+import argparse
+from pathlib import Path
+import struct
+import sys
+import zlib
+
+
+PNG_SIGNATURE = b"\x89PNG\r\n\x1a\n"
+
+
+def paeth(left, up, upper_left):
+    guess = left + up - upper_left
+    left_distance = abs(guess - left)
+    up_distance = abs(guess - up)
+    upper_left_distance = abs(guess - upper_left)
+    if left_distance <= up_distance and left_distance <= upper_left_distance:
+        return left
+    if up_distance <= upper_left_distance:
+        return up
+    return upper_left
+
+
+def read_png(path):
+    """Return (width, height, RGBA bytes) for an 8-bit non-interlaced PNG."""
+    data = Path(path).read_bytes()
+    if not data.startswith(PNG_SIGNATURE):
+        raise ValueError(f"{path}: invalid PNG signature")
+
+    offset = len(PNG_SIGNATURE)
+    header = None
+    compressed = []
+    ended = False
+    while offset + 12 <= len(data):
+        length, kind = struct.unpack_from(">I4s", data, offset)
+        end = offset + 8 + length
+        if end + 4 > len(data):
+            raise ValueError(f"{path}: truncated PNG chunk")
+        payload = data[offset + 8:end]
+        crc, = struct.unpack_from(">I", data, end)
+        if zlib.crc32(kind + payload) != crc:
+            raise ValueError(f"{path}: invalid {kind.decode('ascii', errors='replace')} checksum")
+        offset = end + 4
+        if kind == b"IHDR":
+            if header is not None or length != 13:
+                raise ValueError(f"{path}: invalid PNG header")
+            header = struct.unpack(">IIBBBBB", payload)
+        elif kind == b"IDAT":
+            compressed.append(payload)
+        elif kind == b"IEND":
+            ended = True
+            break
+
+    if header is None or not ended or not compressed:
+        raise ValueError(f"{path}: incomplete PNG")
+    width, height, depth, color, compression, filtering, interlace = header
+    channels = {0: 1, 2: 3, 4: 2, 6: 4}.get(color)
+    if not channels or depth != 8 or compression or filtering or interlace:
+        raise ValueError(f"{path}: expected an 8-bit non-interlaced grayscale, RGB, or RGBA PNG")
+    if width == 0 or height == 0:
+        raise ValueError(f"{path}: invalid PNG dimensions")
+
+    try:
+        raw = zlib.decompress(b"".join(compressed))
+    except zlib.error as exc:
+        raise ValueError(f"{path}: invalid PNG image data: {exc}") from exc
+    stride = width * channels
+    if len(raw) != height * (stride + 1):
+        raise ValueError(f"{path}: incorrect PNG image data length")
+    rgba = bytearray(width * height * 4)
+    previous = bytes(stride)
+    for y in range(height):
+        offset = y * (stride + 1)
+        method = raw[offset]
+        row = bytearray(raw[offset + 1:offset + stride + 1])
+        if method == 1:
+            for x in range(channels, stride):
+                row[x] = (row[x] + row[x - channels]) & 255
+        elif method == 2:
+            for x in range(stride):
+                row[x] = (row[x] + previous[x]) & 255
+        elif method in (3, 4):
+            for x in range(stride):
+                left = row[x - channels] if x >= channels else 0
+                up = previous[x]
+                upper_left = previous[x - channels] if x >= channels else 0
+                prediction = (left + up) // 2 if method == 3 else paeth(left, up, upper_left)
+                row[x] = (row[x] + prediction) & 255
+        elif method != 0:
+            raise ValueError(f"{path}: invalid PNG scanline filter {method}")
+        previous = row
+
+        start = y * width * 4
+        stop = start + width * 4
+        if color == 6:
+            rgba[start:stop] = row
+        elif color == 2:
+            for channel in range(3):
+                rgba[start + channel:stop:4] = row[channel::3]
+            rgba[start + 3:stop:4] = bytes([255]) * width
+        else:
+            for channel in range(3):
+                rgba[start + channel:stop:4] = row[::channels]
+            rgba[start + 3:stop:4] = row[1::2] if color == 4 else bytes([255]) * width
+    return width, height, bytes(rgba)
+
+
+def write_rgba_png(path, width, height, rgba):
+    def chunk(kind, payload):
+        return struct.pack(">I", len(payload)) + kind + payload + struct.pack(">I", zlib.crc32(kind + payload))
+
+    stride = width * 4
+    scanlines = b"".join(b"\0" + rgba[i:i + stride] for i in range(0, len(rgba), stride))
+    header = struct.pack(">IIBBBBB", width, height, 8, 6, 0, 0, 0)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_bytes(
+        PNG_SIGNATURE
+        + chunk(b"IHDR", header)
+        + chunk(b"IDAT", zlib.compress(scanlines))
+        + chunk(b"IEND", b"")
+    )
+
+
+def png_files(root):
+    if not root.is_dir():
+        raise ValueError(f"directory does not exist: {root}")
+    return {path.relative_to(root): path for path in root.rglob("*.png") if path.is_file()}
+
+
+def compare(expected_dir, actual_dir, threshold, diff_dir):
+    expected = png_files(expected_dir)
+    actual = png_files(actual_dir)
+    if not expected:
+        raise ValueError(f"no PNG baselines in {expected_dir}")
+
+    ok = True
+    for relative in sorted(expected.keys() - actual.keys()):
+        print(f"missing actual: {relative}", file=sys.stderr)
+        ok = False
+    for relative in sorted(actual.keys() - expected.keys()):
+        print(f"unexpected actual: {relative}", file=sys.stderr)
+        ok = False
+
+    for relative in sorted(expected.keys() & actual.keys()):
+        if expected[relative].read_bytes() == actual[relative].read_bytes():
+            continue
+        width, height, before = read_png(expected[relative])
+        actual_width, actual_height, after = read_png(actual[relative])
+        if (width, height) != (actual_width, actual_height):
+            print(f"{relative}: dimensions {width}x{height} != {actual_width}x{actual_height}", file=sys.stderr)
+            ok = False
+            continue
+        if before == after:
+            continue
+        changed = 0
+        diff = bytearray(len(before)) if diff_dir is not None else None
+        for offset in range(0, len(before), 4):
+            if before[offset:offset + 4] != after[offset:offset + 4]:
+                changed += 1
+                if diff is not None:
+                    diff[offset:offset + 4] = b"\xff\x00\x00\xff"
+        if changed > threshold:
+            print(f"{relative}: {changed} differing pixels, threshold {threshold}", file=sys.stderr)
+            if diff is not None:
+                write_rgba_png(diff_dir / relative, width, height, bytes(diff))
+            ok = False
+
+    if ok:
+        print(f"PNG comparison passed for {len(expected)} files with threshold {threshold}.")
+    return 0 if ok else 1
+
+
+def main():
+    parser = argparse.ArgumentParser(description="Compare two trees of PNG files by differing pixel count.")
+    parser.add_argument("expected", type=Path)
+    parser.add_argument("actual", type=Path)
+    parser.add_argument("--threshold", type=int, default=0)
+    parser.add_argument("--diff-dir", type=Path)
+    args = parser.parse_args()
+    if args.threshold < 0:
+        parser.error("--threshold must be nonnegative")
+    try:
+        return compare(args.expected, args.actual, args.threshold, args.diff_dir)
+    except (OSError, ValueError) as exc:
+        print(f"compare-png: {exc}", file=sys.stderr)
+        return 2
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

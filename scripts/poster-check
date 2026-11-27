@@ -1,0 +1,310 @@
+#!/usr/bin/env python3
+"""Check a poster's Typst telemetry and, optionally, its rendered pixels."""
+
+import argparse
+from collections import Counter
+from functools import cache
+import json
+import math
+from pathlib import Path
+import runpy
+import subprocess
+import sys
+import tempfile
+from types import SimpleNamespace
+
+SCRIPTS = Path(__file__).resolve().parent
+REPO = SCRIPTS.parent
+check = SimpleNamespace(**runpy.run_path(str(SCRIPTS / "poster-check.py")))
+read_png = runpy.run_path(str(SCRIPTS / "compare-png"))["read_png"]
+
+# Ignore faint antialiasing. Allow typographic overhang and centered strokes
+# around measured bounds (the body font sets the physical tolerance).
+COLOR_TOLERANCE = 16
+META_QUERY = (
+    "query(selector.or(<paper-typoster-page>, <paper-typoster-title>, "
+    "<paper-typoster-layout>, <paper-typoster-section>)).map(m => m.value)"
+)
+
+
+def run_typst(args):
+    process = subprocess.run(["typst", *args], capture_output=True, text=True)
+    if process.returncode != 0:
+        raise RuntimeError(f"typst {args[0]} failed:\n{process.stderr.strip()}")
+    if process.stderr:
+        sys.stderr.write(process.stderr)
+    return process.stdout
+
+
+def background_color(width, height, rgba):
+    """Use the most common color along the page border."""
+    border = [(x, y) for y in (0, height - 1) for x in range(0, width, max(1, width // 64))]
+    border += [(x, y) for x in (0, width - 1) for y in range(0, height, max(1, height // 64))]
+    offsets = (4 * (y * width + x) for x, y in border)
+    return Counter(rgba[offset:offset + 4] for offset in offsets).most_common(1)[0][0]
+
+
+def rgba_color(value):
+    color = bytes.fromhex(value[1:])
+    return color + b"\xff" if len(color) == 3 else color
+
+
+def color_tables(color):
+    return tuple(bytes(abs(value - channel) > COLOR_TOLERANCE for value in range(256)) for channel in color)
+
+
+def different_color(channels, tables):
+    # Each byte in the integer holds one pixel's bit. Channel OR combines
+    # the four comparisons, and bit_count counts ink in a column interval.
+    mask = 0
+    for channel, table in zip(channels, tables):
+        mask |= int.from_bytes(channel.translate(table), "little")
+    return mask
+
+
+def ink_span(mask, left, right):
+    if right <= left:
+        return 0
+    return (mask >> (8 * left)) & ((1 << (8 * (right - left))) - 1)
+
+
+def ink_in(mask, left, right):
+    return ink_span(mask, left, right).bit_count()
+
+
+def card_colors(background, tint):
+    """Return the composited tint and a predicate for its antialiased edges."""
+    background = background[:3]
+    tint = bytes(round((fg * tint[3] + bg * (255 - tint[3])) / 255)
+                 for fg, bg in zip(tint, background))
+    deltas = tuple(fg - bg for fg, bg in zip(tint, background))
+
+    @cache
+    def is_card_color(pixel):
+        # Each channel bounds the possible blend fraction. Their intersection
+        # tests distance to the segment with the same per-channel tolerance.
+        lower, upper = 0.0, 1.0
+        for value, bg, delta in zip(pixel, background, deltas):
+            diff = value - bg
+            if delta == 0:
+                if abs(diff) > COLOR_TOLERANCE:
+                    return False
+                continue
+            a = (diff - COLOR_TOLERANCE) / delta
+            b = (diff + COLOR_TOLERANCE) / delta
+            lower = max(lower, min(a, b))
+            upper = min(upper, max(a, b))
+            if lower > upper:
+                return False
+        return True
+
+    return tint, is_card_color
+
+
+def spans_on_row(rectangles, y):
+    """Return the disjoint x intervals covered by rectangles on this row."""
+    spans = sorted((left, right) for left, top, right, bottom in rectangles if top <= y < bottom)
+    merged = []
+    for left, right in spans:
+        if not merged or left > merged[-1][1]:
+            merged.append((left, right))
+        else:
+            merged[-1] = (merged[-1][0], max(right, merged[-1][1]))
+    return merged
+
+
+def page_regions(records, manifest, width, height, scale):
+    page = manifest["page"]
+    page_width = manifest["page_width_pt"]
+    page_height = manifest["page_height_pt"]
+    margins = manifest["margin_pt"]
+    base_size = manifest["base_size_pt"]
+    pad_x = max(2, math.ceil(0.2 * base_size * scale))
+    pad_y = max(3, math.ceil(0.4 * base_size * scale))
+    padding = (pad_x, pad_y)
+
+    def rect(x, y, w, h, padding=(0, 0)):
+        px, py = padding
+        left = max(0, min(width, math.floor(x * scale) - px))
+        top = max(0, min(height, math.floor(y * scale) - py))
+        right = max(left, min(width, math.ceil((x + w) * scale) + px))
+        bottom = max(top, min(height, math.ceil((y + h) * scale) + py))
+        return left, top, right, bottom
+
+    standalone = [section for section in records["section"] if section["column"] is None]
+    coverage = [
+        rect(item["x_pt"], item["y_pt"], item["width_pt"], item["height_pt"], padding)
+        for item in records["title"] + standalone if item["page"] == page
+    ]
+    gutters = []
+    for layout in records["layout"]:
+        columns = sorted(layout["columns"], key=lambda col: col["x_pt"])
+        left = columns[0]["x_pt"]
+        right = columns[-1]["x_pt"] + columns[-1]["width_pt"]
+        for band in ("top", "bottom"):
+            if layout[f"{band}_band_page"] == page:
+                coverage.append(rect(left, layout[f"{band}_band_y_pt"], right - left,
+                                     layout[f"{band}_band_height_pt"], padding))
+        if layout["page"] == page:
+            column_boxes = [
+                list(rect(col["x_pt"], col["y_pt"], col["width_pt"], col["rendered_height_pt"], padding))
+                for col in columns
+            ]
+            y = layout["grid_origin_pt"]["y"]
+            max_height = max(col["rendered_height_pt"] for col in columns)
+            _, top, _, bottom = rect(0, y, 0, max_height)
+            for i, (earlier, later) in enumerate(zip(columns, columns[1:])):
+                earlier_right = math.ceil((earlier["x_pt"] + earlier["width_pt"]) * scale)
+                later_left = math.floor(later["x_pt"] * scale)
+                gutter_pad = min(pad_x, max(0, (later_left - earlier_right) // 4))
+                start, end = max(0, earlier_right + gutter_pad), min(width, later_left - gutter_pad)
+                if end > start and bottom > top:
+                    gutters.append((start, top, end, bottom))
+                    column_boxes[i][2] = min(column_boxes[i][2], start)
+                    column_boxes[i + 1][0] = max(column_boxes[i + 1][0], end)
+            coverage.extend(box for col, box in zip(columns, column_boxes) if col["rendered_height_pt"] > 0)
+
+    body_bottom = page_height - margins["bottom"]
+    left, top, right, bottom = rect(
+        margins["left"], margins["top"],
+        page_width - margins["left"] - margins["right"], body_bottom - margins["top"],
+        (pad_x, pad_x),
+    )
+    edges = [(0, 0, left, height), (right, 0, width, height), (0, 0, width, top)]
+    if manifest["has_footer"]:
+        coverage.append((left, max(0, math.floor(body_bottom * scale) - pad_y), right, height))
+    else:
+        edges.append((0, bottom, width, height))
+
+    bodies = [
+        (section["title"], rect(section["x_pt"], section["body_y_pt"],
+                                section["width_pt"], section["body_height_pt"]))
+        for section in records["section"] if section["page"] == page and section["body_height_pt"] > 0.01
+    ]
+    return coverage, edges, gutters, bodies
+
+
+def check_page_pixels(report, records, manifest, image_path, scale):
+    width, height, rgba = read_png(image_path)
+    page = manifest["page"]
+    expected = (manifest["page_width_pt"] * scale, manifest["page_height_pt"] * scale)
+    if abs(width - expected[0]) > 1 or abs(height - expected[1]) > 1:
+        check.add_diagnostic(report, "render_telemetry_mismatch", "Rendered page dimensions disagree with telemetry.",
+                             page=page, details={"raster_px": [width, height], "expected_px": list(expected)})
+        return
+
+    fill = manifest["page_fill_hex"]
+    background = rgba_color(fill) if fill is not None else background_color(width, height, rgba)
+    background_tables = color_tables(background)
+    tint = manifest["skyll_hex"]
+    tint_rgb, is_card_color = card_colors(background, rgba_color(tint) if tint is not None else background)
+    tint_tables = color_tables(tint_rgb)
+    coverage, edges, gutters, bodies = page_regions(records, manifest, width, height, scale)
+    # Margin and gutter findings already have their own severity. Only
+    # unclaimed body ink contributes to the geometry mismatch finding.
+    known = coverage + edges + gutters
+    edge_rows = [0] * height
+    gutter_ink = stray_ink = 0
+    body_ink = [0] * len(bodies)
+    body_areas = [(hi - lo) * (bottom - top) for _, (lo, top, hi, bottom) in bodies]
+    body_thresholds = [max(2, math.ceil(5 * scale**2), math.ceil(0.00015 * area)) for area in body_areas]
+    stride = width * 4
+    for y in range(height):
+        row = rgba[y * stride:(y + 1) * stride]
+        channels = tuple(row[channel::4] for channel in range(4))
+        ink = different_color(channels, background_tables)
+        if not ink:
+            continue
+        edge_rows[y] = sum(ink_in(ink, lo, hi) for lo, hi in spans_on_row(edges, y))
+        gutter_ink += sum(ink_in(ink, lo, hi) for lo, hi in spans_on_row(gutters, y))
+        stray_ink += ink.bit_count() - sum(ink_in(ink, lo, hi) for lo, hi in spans_on_row(known, y))
+        active = [(i, lo, hi) for i, (_, (lo, top, hi, bottom)) in enumerate(bodies)
+                  if top <= y < bottom and body_ink[i] < body_thresholds[i]]
+        if active:
+            payload = ink & different_color(channels, tint_tables)
+            for i, lo, hi in active:
+                candidates = ink_span(payload, lo, hi)
+                while candidates and body_ink[i] < body_thresholds[i]:
+                    pixel_offset = 4 * (lo + ((candidates & -candidates).bit_length() - 1) // 8)
+                    if not is_card_color(row[pixel_offset:pixel_offset + 3]):
+                        body_ink[i] += 1
+                    candidates &= candidates - 1
+
+    # Scale the noise floor by the rasterized area of a few square points.
+    edge_total = sum(edge_rows)
+    window = max(1, math.ceil(4 * scale))
+    peak = max(sum(edge_rows[y:y + window]) for y in range(height))
+    if edge_total >= max(4, math.ceil(22 * scale**2)) or peak >= max(3, math.ceil(12 * scale**2)):
+        check.add_diagnostic(report, "edge_ink", "Ink appears in the outer margin.", page=page,
+                             details={"ink_pixels": edge_total, "window_peak_pixels": peak})
+    if gutter_ink >= max(4, math.ceil(16 * scale**2)):
+        check.add_diagnostic(report, "gutter_ink", "Ink intrudes into the space between columns.", page=page,
+                             details={"ink_pixels": gutter_ink})
+    if stray_ink >= max(5, math.ceil(22 * scale**2)):
+        check.add_diagnostic(report, "render_telemetry_mismatch",
+                             "Body ink appears outside the measured layout.", page=page,
+                             details={"ink_pixels": stray_ink})
+    for (title, _), count, area, threshold in zip(bodies, body_ink, body_areas, body_thresholds):
+        if count < threshold:
+            check.add_diagnostic(report, "hollow_section", f"Section {title!r} has almost no visible body ink.",
+                                 page=page, details={"title": title, "ink_pixels": count, "body_pixels": area})
+
+
+def positive_ppi(value):
+    try:
+        ppi = float(value)
+    except ValueError as exc:
+        raise argparse.ArgumentTypeError("--ppi must be finite and positive") from exc
+    if not math.isfinite(ppi) or ppi <= 0:
+        raise argparse.ArgumentTypeError("--ppi must be finite and positive")
+    return ppi
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("poster", type=Path)
+    parser.add_argument("--input", action="append", default=[], metavar="KEY=VALUE")
+    parser.add_argument("--root", type=Path)
+    parser.add_argument("--package-path", type=Path, help="local Typst package directory")
+    parser.add_argument("--pixels", action="store_true", help="render PNGs and check actual ink and page count")
+    parser.add_argument("--ppi", type=positive_ppi, default=48)
+    parser.add_argument("--save-meta", type=Path, help="save raw v2 telemetry JSON")
+    check.add_report_arguments(parser)
+    args = parser.parse_args()
+
+    source = args.poster.resolve()
+    root = args.root or (REPO if REPO in source.parents else source.parent)
+    common = ["--root", str(root.resolve())]
+    if args.package_path is not None:
+        common += ["--package-path", str(args.package_path.resolve())]
+    for item in args.input:
+        common += ["--input", item]
+
+    try:
+        rules = check.load_rules(args.rules)
+        raw = run_typst(["eval", *common, "--in", str(source), "--format", "json", META_QUERY])
+        records = check.parse_telemetry(json.loads(raw))
+        if args.save_meta is not None:
+            args.save_meta.write_text(raw, encoding="utf-8")
+        if args.pixels or args.profile == "agent":
+            with tempfile.TemporaryDirectory(prefix="paper-typoster-check-") as temp:
+                temp_dir = Path(temp)
+                run_typst(["compile", *common, "--format", "png", "--ppi", str(args.ppi), str(source),
+                           str(temp_dir / "page-{p}.png")])
+                pages = {int(path.stem.split("-")[1]): path for path in temp_dir.glob("page-*.png")}
+                if not pages or set(pages) != set(range(1, len(pages) + 1)):
+                    raise RuntimeError("Typst did not produce a contiguous set of page PNGs")
+                report = check.check_geometry(records, rules, profile=args.profile, page_count=len(pages))
+                for manifest in records["page"]:
+                    page = manifest["page"]
+                    if page in pages:
+                        check_page_pixels(report, records, manifest, pages[page], args.ppi / 72)
+        else:
+            report = check.check_geometry(records, rules, profile=args.profile)
+    except (OSError, RuntimeError, ValueError) as exc:
+        return check.report_error(str(exc), args.format)
+    return check.finish(report, args)
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

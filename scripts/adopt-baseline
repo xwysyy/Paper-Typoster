@@ -1,0 +1,65 @@
+#!/usr/bin/env python3
+"""Replace the visual baseline with the visual-current artifact from CI."""
+
+import argparse
+import json
+from pathlib import Path
+import runpy
+import subprocess
+import sys
+import tempfile
+
+
+ROOT = Path(__file__).resolve().parents[1]
+BASELINE = ROOT / "tests" / "visual-baseline"
+PUBLISH = runpy.run_path(str(ROOT / "scripts" / "render-visuals"))["publish"]
+
+
+def capture(*command):
+    return subprocess.check_output(command, cwd=ROOT, text=True).strip()
+
+
+def current_run():
+    branch = capture("git", "branch", "--show-current")
+    if not branch:
+        raise ValueError("pass a workflow run ID when HEAD is detached")
+    runs = json.loads(capture(
+        "gh", "run", "list", "--workflow", "visual-regression.yml",
+        "--branch", branch, "--limit", "1", "--json", "databaseId,status,headSha",
+    ))
+    if not runs:
+        raise ValueError(f"no visual-regression runs for {branch}")
+    run = runs[0]
+    if run["status"] != "completed":
+        raise ValueError(f"run {run['databaseId']} is {run['status']}")
+    head = capture("git", "rev-parse", "HEAD")
+    if run["headSha"] != head:
+        raise ValueError(f"run {run['databaseId']} rendered {run['headSha'][:7]}, local HEAD is {head[:7]}")
+    return str(run["databaseId"])
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("run_id", nargs="?", help="workflow run ID (default: current branch at HEAD)")
+    args = parser.parse_args()
+    try:
+        run_id = args.run_id or current_run()
+        if not run_id.isdecimal():
+            raise ValueError("run ID must be numeric")
+        with tempfile.TemporaryDirectory(prefix=".adopt-baseline-", dir=BASELINE.parent) as temporary:
+            staged = Path(temporary) / "current"
+            staged.mkdir()
+            subprocess.run(
+                ["gh", "run", "download", run_id, "--name", "visual-current", "--dir", str(staged)],
+                cwd=ROOT, check=True,
+            )
+            PUBLISH(staged, BASELINE)
+    except (OSError, ValueError, subprocess.CalledProcessError) as exc:
+        print(f"adopt-baseline: {exc}", file=sys.stderr)
+        return 1
+    print(f"Adopted the visual baseline from run {run_id}.")
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

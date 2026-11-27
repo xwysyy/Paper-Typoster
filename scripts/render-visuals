@@ -1,0 +1,99 @@
+#!/usr/bin/env python3
+"""Render the single-page visual regression set with the CI font choices."""
+
+import argparse
+from pathlib import Path
+import subprocess
+import sys
+import tempfile
+
+
+ROOT = Path(__file__).resolve().parents[1]
+THEME_VARIANTS = (
+    ("sky", "bar"), ("sky", "open"), ("sunset", "open"),
+    ("forest", "bar"), ("midnight", "bar"), ("violet", "bar"), ("graphite", "bar"),
+)
+VISUALS = (
+    ("poster-sky.png", "examples/poster.typ", ()),
+    ("poster-sunset.png", "examples/poster-sunset.typ", ()),
+    *(
+        (f"theme-{theme}-{style}.png", "examples/theme-preview.typ",
+         ("--input", f"theme={theme}", "--input", f"header-style={style}"))
+        for theme, style in THEME_VARIANTS
+    ),
+)
+VISUAL_NAMES = frozenset(name for name, _, _ in VISUALS)
+PNG_SIGNATURE = b"\x89PNG\r\n\x1a\n"
+
+
+def render_set(staged, ppi):
+    for name, source, inputs in VISUALS:
+        print(f"Rendering {name} at {ppi} ppi", flush=True)
+        subprocess.run(
+            ["typst", "compile", "--root", str(ROOT), "--input", "visual-ci=true",
+             *inputs, "--format", "png", "--ppi", str(ppi), source, str(staged / name)],
+            cwd=ROOT, check=True,
+        )
+
+
+def publish(staged, output):
+    actual = {path.name for path in staged.iterdir()}
+    if actual != VISUAL_NAMES:
+        missing = ", ".join(sorted(VISUAL_NAMES - actual)) or "none"
+        extra = ", ".join(sorted(actual - VISUAL_NAMES)) or "none"
+        raise ValueError(f"incomplete visual set (missing {missing}, unexpected {extra})")
+    for path in staged.iterdir():
+        if path.is_symlink() or not path.is_file():
+            raise ValueError(f"visual output is not a regular file: {path.name}")
+        with path.open("rb") as image:
+            if image.read(len(PNG_SIGNATURE)) != PNG_SIGNATURE:
+                raise ValueError(f"visual output is not a PNG: {path.name}")
+
+    if output.is_symlink() or (output.exists() and not output.is_dir()):
+        raise ValueError(f"output is not a regular directory: {output}")
+    if not output.exists():
+        staged.rename(output)
+        return
+    for path in output.iterdir():
+        if path.name not in VISUAL_NAMES or path.is_symlink() or not path.is_file():
+            raise ValueError(f"output directory contains a file outside the visual set: {path.name}")
+
+    # Every render succeeds before the destination changes. A failed publish
+    # restores the previous set instead of leaving a mixture of generations.
+    previous = staged.parent / "previous"
+    output.rename(previous)
+    try:
+        staged.rename(output)
+    except OSError:
+        previous.rename(output)
+        raise
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("output", type=Path)
+    parser.add_argument("--ppi", type=int, default=48)
+    args = parser.parse_args()
+    if args.ppi < 1:
+        parser.error("--ppi must be positive")
+
+    requested = args.output.expanduser().absolute()
+    output = requested.parent.resolve() / requested.name
+    try:
+        output.parent.mkdir(parents=True, exist_ok=True)
+        with tempfile.TemporaryDirectory(prefix=f".{output.name}.render-", dir=output.parent) as temporary:
+            staged = Path(temporary) / "current"
+            staged.mkdir()
+            render_set(staged, args.ppi)
+            publish(staged, output)
+    except subprocess.CalledProcessError as exc:
+        return exc.returncode
+    except (OSError, ValueError) as exc:
+        print(f"render-visuals: {exc}", file=sys.stderr)
+        return 1
+    print(f"Published {len(VISUALS)} PNGs to {output}.")
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

@@ -1,0 +1,183 @@
+#!/usr/bin/env python3
+"""Stage the allowlisted paper-typoster files from a committed Git ref."""
+
+import argparse
+import hashlib
+import io
+from pathlib import Path, PurePosixPath
+import re
+import subprocess
+import sys
+import tarfile
+import tempfile
+import tomllib
+
+
+REPO = Path(__file__).resolve().parents[1]
+NAME = "paper-typoster"
+PACKAGE_PATHS = (
+    "LICENSE", "README.md", "typst.toml", "thumbnail.png", "paper-typoster.typ",
+    "src", "template",
+)
+MANIFEST_VALUES = {
+    "package": {
+        "name": NAME, "entrypoint": "paper-typoster.typ", "license": "MIT",
+        "compiler": "0.15.0", "exclude": [],
+    },
+    "template": {
+        "path": "template", "entrypoint": "main.typ", "thumbnail": "thumbnail.png",
+    },
+}
+PACKAGE_IMPORT = re.compile(r"@preview/paper-typoster\b(?::([\w.\-+/]+))?")
+SOURCE_LINK = re.compile(
+    r"(?:raw\.githubusercontent\.com/xwysyy/Paper-Typoster/"
+    r"|github\.com/xwysyy/Paper-Typoster/(?:blob|tree)/)([^/#?\s)\x22]+)",
+    re.IGNORECASE,
+)
+README_LINK = re.compile(r"\]\(\s*<?([^\s)>]+)|(?:src|href)=[\x22']([^\x22']+)[\x22']")
+
+
+class BuildError(ValueError):
+    pass
+
+
+def git(*args, text=True):
+    result = subprocess.run(
+        ["git", "-C", str(REPO), *args],
+        capture_output=True, text=text,
+    )
+    if result.returncode != 0:
+        message = result.stderr if text else result.stderr.decode(errors="replace")
+        raise BuildError(message.strip() or f"git {args[0]} failed")
+    return result.stdout
+
+
+def manifest_version(commit):
+    manifest = tomllib.loads(git("show", f"{commit}:typst.toml", text=False).decode())
+    for table, expected_fields in MANIFEST_VALUES.items():
+        values = manifest.get(table)
+        if not isinstance(values, dict):
+            raise BuildError(f"typst.toml must contain a [{table}] table")
+        for field, expected in expected_fields.items():
+            if values.get(field) != expected:
+                raise BuildError(f"typst.toml {table}.{field} must be {expected!r}")
+    version = manifest["package"].get("version")
+    if not isinstance(version, str) or re.fullmatch(r"(?:0|[1-9][0-9]*)\.(?:0|[1-9][0-9]*)\.(?:0|[1-9][0-9]*)", version) is None:
+        raise BuildError("typst.toml package.version must be a semantic version triple")
+    return version
+
+
+def output_path(requested):
+    target = requested.expanduser().absolute()
+    if target.exists() or target.is_symlink():
+        raise BuildError(f"output already exists: {target}")
+    target = target.resolve()
+    if target.is_relative_to(REPO):
+        raise BuildError("output must be outside the source repository")
+    return target
+
+
+def extract_package(commit, stage):
+    raw = git("archive", "--format=tar", commit, "--", *PACKAGE_PATHS, text=False)
+    with tarfile.open(fileobj=io.BytesIO(raw), mode="r:") as archive:
+        for member in archive:
+            relative = PurePosixPath(member.name)
+            if relative.is_absolute() or ".." in relative.parts or relative.parts[0] not in PACKAGE_PATHS:
+                raise BuildError(f"path outside the package allowlist: {member.name}")
+            target = stage / relative
+            if member.isdir():
+                target.mkdir(parents=True, exist_ok=True)
+            elif member.isfile():
+                target.parent.mkdir(parents=True, exist_ok=True)
+                with archive.extractfile(member) as source:
+                    target.write_bytes(source.read())
+                target.chmod(member.mode & 0o777)
+            else:
+                raise BuildError(f"unsupported archive member: {member.name}")
+
+
+def verify_readme(readme, stage, version):
+    if "[MIT](./LICENSE)" not in readme:
+        raise BuildError("README.md must link to the license with [MIT](./LICENSE)")
+    if re.search(r"(?m)^\s*(?:\$\s+)?typst (?:compile|eval|query)\s+[^\n]*\b(?:examples|tests|docs|tools)/", readme):
+        raise BuildError("README.md uses a repo-only Typst command")
+    if re.search(r"(?m)^\s*(?:\$\s+)?(?:\./)?(?:scripts|tools)/", readme):
+        raise BuildError("README.md runs a repo-only script")
+    for tag in SOURCE_LINK.findall(readme):
+        if tag != f"v{version}" and re.fullmatch(r"[0-9a-f]{40}", tag) is None:
+            raise BuildError(f"README.md source and asset links must use v{version} or a commit SHA")
+    for markdown, html in README_LINK.findall(readme):
+        link = markdown or html
+        if link.startswith(("#", "https://", "http://", "mailto:")):
+            continue
+        local = PurePosixPath(link.split("#", 1)[0])
+        if local.is_absolute() or ".." in local.parts or not (stage / local).exists():
+            raise BuildError(f"README.md links outside the package: {link}")
+
+
+def verify_package(stage, version):
+    expected_files = set(PACKAGE_PATHS) - {"src", "template"}
+    expected_files.add("template/main.typ")
+    for name in sorted(expected_files):
+        if not (stage / name).is_file():
+            raise BuildError(f"missing package file: {name}")
+    for directory in ("src", "template"):
+        if not (stage / directory).is_dir():
+            raise BuildError(f"missing package directory: {directory}")
+    for name in ("README.md", "template/main.typ"):
+        content = (stage / name).read_text(encoding="utf-8")
+        versions = set(PACKAGE_IMPORT.findall(content))
+        if versions != {version}:
+            found = ", ".join(sorted(item or "unpinned" for item in versions)) or "none"
+            raise BuildError(f"{name} must reference only @preview/{NAME}:{version}; found {found}")
+        if name == "README.md":
+            verify_readme(content, stage, version)
+
+
+def tree_summary(stage):
+    digest = hashlib.sha256()
+    count = size = 0
+    for path in sorted(stage.rglob("*")):
+        if path.is_file():
+            data = path.read_bytes()
+            relative = path.relative_to(stage).as_posix()
+            digest.update(f"{path.stat().st_mode & 0o777:o} {len(data)} {relative}\0".encode())
+            digest.update(data)
+            count += 1
+            size += len(data)
+    return count, size, digest.hexdigest()
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("output", type=Path, help="new package directory outside the repository")
+    parser.add_argument("--ref", default="HEAD", help="committed Git ref to package")
+    args = parser.parse_args()
+    try:
+        if git("status", "--porcelain", "--untracked-files=all"):
+            raise BuildError("source repository is dirty; package a clean committed worktree")
+        commit = git("rev-parse", "--verify", "--end-of-options", f"{args.ref}^{{commit}}").strip()
+        version = manifest_version(commit)
+        output = output_path(args.output)
+        output.parent.mkdir(parents=True, exist_ok=True)
+        with tempfile.TemporaryDirectory(prefix=f".{output.name}.staging-", dir=output.parent) as temp:
+            stage = Path(temp) / "package"
+            stage.mkdir()
+            extract_package(commit, stage)
+            verify_package(stage, version)
+            count, size, digest = tree_summary(stage)
+            if output.exists() or output.is_symlink():
+                raise BuildError(f"output already exists: {output}")
+            stage.rename(output)
+    except (OSError, ValueError, tarfile.TarError) as exc:
+        print(f"build-universe-package: {exc}", file=sys.stderr)
+        return 2
+
+    print(f"Built @preview/{NAME}:{version} from {commit}.")
+    print(f"Output: {output}")
+    print(f"Files: {count}; bytes: {size}; tree-sha256: {digest}")
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

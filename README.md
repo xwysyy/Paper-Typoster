@@ -1,126 +1,96 @@
-<h1 align="center">Paper-Typoster</h1>
+# Paper-Typoster
 
-<p align="center">
-  <a href="./LICENSE"><img src="https://img.shields.io/badge/License-MIT-blue.svg" alt="License: MIT"></a>
-  <a href="https://typst.app"><img src="https://img.shields.io/badge/Typst-%E2%89%A5%200.14-239dad.svg" alt="Typst version: >= 0.14"></a>
-  <a href="https://github.com/touying-typ/touying"><img src="https://img.shields.io/badge/touying-0.7.3-blueviolet.svg" alt="touying 0.7.3"></a>
-</p>
+English · [简体中文](https://github.com/xwysyy/Paper-Typoster/blob/v0.2.0/README-zh.md)
 
-Academic conference poster template for [Typst](https://typst.app) with measurement-driven layout: it measures every section at compile time and solves an order-preserving partition DP for optimally balanced columns. Every compile also exports each column's exact leftover whitespace as a structured signal, so an agent can coordinate the layout from precise gap numbers.
+Paper-Typoster makes academic posters in Typst. It measures each section at the width of its candidate column, then chooses column breaks that keep the sections in reading order. The poster exports page, title, grid, and section measurements for layout checks.
 
-## Features
-
-- Poster entry with size presets: 48 x 36, 60 x 36, 72 x 36, and 24 x 36 in
-- `poster-grid` takes flat sections and splits them into columns with an order-preserving DP
-- Blue section-header bars, `textbox` blocks, `*bold*` emphasis, Times + Noto Serif CJK typography
-- `sky` and `sunset` themes
-- Automatic Figure and Table numbering; paper-table screenshots tagged `kind: table` get a separate counter
-- Optional layout checker that reads exported layout metadata and flags imbalance or squeezed text
+Requires Typst 0.15.0. The package has no Typst package dependencies.
 
 ## Preview
 
-![Paper-Typoster sky poster](assets/preview.png)
+| Sky with bar headers | Sunset with open headers |
+| --- | --- |
+| ![Sky conference poster](https://raw.githubusercontent.com/xwysyy/Paper-Typoster/v0.2.0/assets/preview.png) | ![Sunset conference poster](https://raw.githubusercontent.com/xwysyy/Paper-Typoster/v0.2.0/assets/preview-sunset.png) |
 
-Sky source: [`examples/poster.typ`](examples/poster.typ)
+Both posters use the same synthetic research example. [Example sources](https://github.com/xwysyy/Paper-Typoster/tree/v0.2.0/examples)
 
-```bash
-typst compile --root . examples/poster.typ
-```
+## Quick start
 
-![Paper-Typoster sunset poster](assets/preview-sunset.png)
-
-Sunset source: [`examples/poster-sunset.typ`](examples/poster-sunset.typ)
+Initialize the three-column starter and compile it:
 
 ```bash
-typst compile --root . examples/poster-sunset.typ
+typst init @preview/paper-typoster:0.2.0 my-poster
+cd my-poster
+typst compile main.typ
 ```
 
-The example figures and tables are pre-rendered PDFs in `examples/figures/`, embedded with `kind: table` for tables. SVG logos also live in `examples/figures/`.
-
-## Quick Start
-
-Copy `paper-typoster.typ` and the `src/` directory into your poster project, then import by relative path:
+For an existing project, import the package and put sections into the grid in reading order. This example and the starter run with Typst's embedded fonts.
 
 ```typst
-#import "paper-typoster.typ": *
+#import "@preview/paper-typoster:0.2.0": *
 
 #show: paper-typoster.with(
-  title: [#text(fill: sea)[MyBench]: A One-line Subtitle],
-  authors: [First Author, Second Author, Third Author],
-  affiliations: [Your University],
-  left-logo: image("logo.pdf", height: 4in),
-  theme: "sky",
-  size: "48x36",
-  base-size: 26pt,
+  title: [Measuring Soil Moisture After Rain],
+  subtitle: [An illustrative field study],
+  authors: [Ada Researcher · Ben Example],
+  size: "a1-landscape",
+  theme: "forest",
+  font: "Libertinus Serif",
+  heading-font: "Libertinus Serif",
+  code-font: "DejaVu Sans Mono",
 )
 
 #poster-grid(
   columns: 3,
-
-  poster-section[Motivation][
-    Body text with *bold* emphasis.
-    #figure(image("figures/teaser.pdf", width: 100%), caption: [Teaser.])
-  ],
-
-  poster-section[Method][
-    - *Step one.* What it does.
-    - *Step two.* What it does.
-  ],
-
-  poster-section[Results][
-    #figure(
-      image("figures/main_table.pdf", width: 100%),
-      kind: table,
-      caption: [Main results.],
-    )
+  poster-section[Question][How quickly does soil moisture drop after a storm?],
+  poster-section[Method][Record hourly readings at two depths for one week.],
+  poster-section[Finding][
+    #takeaway[The surface layer dried sooner than the deeper layer.]
   ],
 )
 ```
 
-Compile from the project root with `--root .` so relative imports and figure paths resolve.
+## Components
 
-## Component Reference
+| API | Use |
+| --- | --- |
+| `paper-typoster` | Set paper size, palette, typography, title, and footer. |
+| `poster-title` | Set a title band with optional subtitle, conference, authors, affiliations, and left and right logos. |
+| `poster-section` | Write a titled section using `poster-section[Title][Body]`. Set `header-style` on a section to override the poster setting. |
+| `poster-grid` | Balance a flat list of sections. `columns: 3` gives equal widths, and `columns: (1fr, 1.35fr, 1fr)` assigns more room to the middle column. `top` and `bottom` span the grid. |
+| `textbox` | Highlight a block or render several blocks as equal-height cards. |
+| `takeaway` | Highlight a finding with an accent border and an optional title. |
+| `stat-strip`, `metric` | Show headline numbers with labels. |
+| `compare-box` | Place two comparable items side by side. |
+| `poster-banner` | Add a full-width research question or references strip. |
+| `info`, `red`, `bred`, `yellow`, `byellow` | Set a label with a value or highlight a short span of text. |
 
-| API | Usage |
-|-----|-------|
-| `paper-typoster` | `#show: paper-typoster.with(title: ..., size: "48x36", theme: "sky")` poster entry |
-| `poster-title` | Title band with optional logos, title, authors, and affiliations |
-| `poster-section` | `#poster-section[Header][body]` section header bar and body |
-| `poster-grid` | `#poster-grid(columns: 3, <section>, <section>, ...)` flat sections, DP auto-split |
-| `textbox` | `#textbox[...]` single box or `#textbox([A], [B])` equal-height columns |
-| `red` / `bred` / `yellow` / `byellow` | Optional inline color emphasis; prefer `*bold*` for high contrast at poster scale |
+The default `48x36` preset is 48 × 36 inches. Additional US sizes are `60x36`, `72x36`, `36x48`, and `24x36`. ISO sizes are `a0`, `a0-landscape`, `a1`, and `a1-landscape`. Set `paper` for custom dimensions and `font`, `heading-font`, or `code-font` to select fonts available in your environment. [Preset dimensions and font defaults](https://github.com/xwysyy/Paper-Typoster/blob/v0.2.0/docs/CUSTOMIZATION.md)
 
-Figures and paper-table screenshots both use `#figure(image(...))`. Add `kind: table` to a paper table so it gets a `Table N` caption on its own counter.
+## Themes
 
-## Sizes And Themes
+Set `theme` to `"sky"`, `"sunset"`, `"forest"`, `"midnight"`, `"violet"`, or `"graphite"`. With `header-style: "bar"` (the default), the section title sits on a solid bar. With `header-style: "open"`, it sits above a gradient rule.
 
-| `size:` | Dimensions |
-|---------|------------|
-| `"48x36"` | 48 x 36 in |
-| `"60x36"` | 60 x 36 in |
-| `"72x36"` | 72 x 36 in |
-| `"24x36"` | 24 x 36 in |
+A custom theme is a dictionary of five required colors.
 
-`theme:` is `"sky"` or `"sunset"`. Section bars, accents, and `textbox` fills follow the active theme.
+| Field | Where it appears |
+| --- | --- |
+| `sea` | Solid headers, open header text, links, table headers, and accents |
+| `sky` | Accent color in the gradient rule and light dividers |
+| `skyll` | Card and code fills and alternating table rows |
+| `paper` | Text on solid headers and table headers |
+| `page-fill` | Page background |
 
-## Layout Checker
+## Guides
 
-`poster-grid` exports per-column layout facts as labeled metadata. The checker reports the DP objective, visual balance, and flow-compression signals:
+- [Authoring posters and checking layout](https://github.com/xwysyy/Paper-Typoster/blob/v0.2.0/docs/AUTHORING.md)
+- [Visual design, column balancing, and telemetry](https://github.com/xwysyy/Paper-Typoster/blob/v0.2.0/docs/DESIGN.md)
+- [Customization and release staging](https://github.com/xwysyy/Paper-Typoster/blob/v0.2.0/docs/CUSTOMIZATION.md)
+- [Custom theme prompt](https://github.com/xwysyy/Paper-Typoster/blob/v0.2.0/docs/THEME-GENERATOR.md)
+- [Tests and visual regression](https://github.com/xwysyy/Paper-Typoster/blob/v0.2.0/docs/TESTING.md)
 
-```bash
-typst query --root . examples/poster.typ '<paper-typoster-layout>' \
-  --field value --one --format json > layout.json
-python tools/poster-check.py layout.json --rules tools/poster-rules.toml
-```
-
-When a column is short or a poster overflows, adjust content: move, trim, merge, or add sections. Keep the template style stable.
-
-## Requirements
-
-- Typst >= 0.14
-- touying 0.7.3 and physica 0.9.8, downloaded by Typst on first compile
-- Fonts: Times New Roman and Noto Serif CJK SC, or pass a replacement through `font:`
+The palette and typography follow the conventions of [xwysyy-typst 0.5.0](https://github.com/xwysyy/xwysyy-typst/tree/v0.5.0).
 
 ## License
 
-[MIT](./LICENSE). Adapted from the [xwysyy/xwysyy-typst](https://github.com/xwysyy/xwysyy-typst) poster theme and built on [touying](https://github.com/touying-typ/touying).
+[MIT](./LICENSE)

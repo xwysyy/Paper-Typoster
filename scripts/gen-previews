@@ -1,0 +1,34 @@
+#!/usr/bin/env python3
+"""Copy the two main poster renders into the README preview paths."""
+
+import argparse
+from pathlib import Path
+import shutil
+import sys
+
+
+ROOT = Path(__file__).resolve().parents[1]
+BASELINE = ROOT / "tests" / "visual-baseline"
+PREVIEWS = {
+    "preview.png": "poster-sky.png",
+    "preview-sunset.png": "poster-sunset.png",
+}
+
+
+def main():
+    argparse.ArgumentParser(description=__doc__).parse_args()
+    try:
+        for source in PREVIEWS.values():
+            if not (BASELINE / source).is_file():
+                raise ValueError(f"missing visual baseline: {source}")
+        for preview, source in PREVIEWS.items():
+            shutil.copyfile(BASELINE / source, ROOT / "assets" / preview)
+    except (OSError, ValueError) as exc:
+        print(f"gen-previews: {exc}", file=sys.stderr)
+        return 1
+    print("Updated assets/preview.png and assets/preview-sunset.png.")
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

@@ -1,0 +1,118 @@
+name: visual-regression
+
+on:
+  push:
+    branches: [main]
+    paths-ignore:
+      - README-zh.md
+      - CHANGELOG.md
+      - AGENTS.md
+      - docs/**
+  pull_request:
+    paths-ignore:
+      - README-zh.md
+      - CHANGELOG.md
+      - AGENTS.md
+      - docs/**
+
+permissions:
+  contents: read
+
+jobs:
+  package-shape:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - uses: typst-community/setup-typst@v4
+        with:
+          typst-version: 0.15.0
+
+      - name: Stage and inspect the Universe package
+        run: |
+          package_path="$RUNNER_TEMP/paper-typoster-packages"
+          package="$package_path/preview/paper-typoster/0.2.0"
+          scripts/build-universe-package "$package" --ref HEAD
+          diff -u <(printf '%s\n' LICENSE README.md paper-typoster.typ src template thumbnail.png typst.toml) \
+            <(ls -1 "$package" | LC_ALL=C sort)
+          for file in src/themes.typ src/elements.typ src/poster.typ template/main.typ; do
+            test -f "$package/$file"
+          done
+          echo "TYPST_PACKAGE_PATH=$package_path" >> "$GITHUB_ENV"
+
+      - name: Compile with the staged package
+        run: |
+          typst compile --root . --ignore-system-fonts template/main.typ "$RUNNER_TEMP/template.pdf"
+          typst compile --root . --ignore-system-fonts tests/fixtures/readme-quick-start.typ "$RUNNER_TEMP/quick-start.pdf"
+          typst init @preview/paper-typoster:0.2.0 "$RUNNER_TEMP/initialized-poster"
+          typst compile --root "$RUNNER_TEMP/initialized-poster" --ignore-system-fonts \
+            "$RUNNER_TEMP/initialized-poster/main.typ" "$RUNNER_TEMP/initialized-poster.pdf"
+
+  render:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - uses: typst-community/setup-typst@v4
+        with:
+          typst-version: 0.15.0
+
+      - name: Compile the examples before installing fonts
+        run: |
+          typst compile --root . examples/poster.typ "$RUNNER_TEMP/poster.pdf"
+          typst compile --root . examples/poster-sunset.typ "$RUNNER_TEMP/poster-sunset.pdf"
+          typst compile --root . examples/theme-preview.typ "$RUNNER_TEMP/theme-preview.pdf"
+
+      - name: Install deterministic fonts
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y fonts-dejavu-core fonts-liberation fonts-noto-cjk fonts-noto-cjk-extra
+          curl -fsSL -o "$RUNNER_TEMP/libertinus.zip" \
+            https://github.com/alerque/libertinus/releases/download/v7.051/Libertinus-7.051.zip
+          sudo unzip -jo "$RUNNER_TEMP/libertinus.zip" 'Libertinus-7.051/static/OTF/LibertinusSans-*.otf' \
+            -d /usr/share/fonts/opentype/libertinus
+
+      - name: Run Python regression tests
+        run: python3 -m unittest discover -s tests -v
+
+      - name: Check theme contrast and posters
+        run: |
+          scripts/check-theme-contrast
+          scripts/poster-check examples/poster.typ --input visual-ci=true --profile agent
+          scripts/poster-check examples/poster-sunset.typ --input visual-ci=true --profile agent
+
+      - name: Compile API and panic fixtures
+        run: |
+          for fixture in custom-theme-direct asymmetric-columns iso-a0 header-open; do
+            typst compile --root . "tests/fixtures/$fixture.typ" "$RUNNER_TEMP/$fixture.pdf"
+          done
+          for fixture in tests/fixtures/panic/*.typ; do
+            if typst compile --root . "$fixture" "$RUNNER_TEMP/invalid.pdf" 2> "$RUNNER_TEMP/panic.log"; then
+              echo "Expected a panic: $fixture" >&2
+              exit 1
+            fi
+            if ! grep -F "panicked with:" "$RUNNER_TEMP/panic.log"; then
+              cat "$RUNNER_TEMP/panic.log" >&2
+              exit 1
+            fi
+          done
+
+      - name: Render the visual set
+        run: scripts/render-visuals "$RUNNER_TEMP/visual-current"
+
+      - name: Compare the baseline
+        run: scripts/compare-png tests/visual-baseline "$RUNNER_TEMP/visual-current" --diff-dir "$RUNNER_TEMP/visual-diff"
+
+      - name: Upload current renders
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: visual-current
+          path: ${{ runner.temp }}/visual-current
+          if-no-files-found: ignore
+
+      - name: Upload visual diffs
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: visual-diff
+          path: ${{ runner.temp }}/visual-diff
+          if-no-files-found: ignore

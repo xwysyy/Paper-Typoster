@@ -2,12 +2,14 @@
 
 #show: paper-typoster.with(
   title: [Layout Probe Poster],
-  subtitle: [Synthetic fixture for poster-grid metadata],
+  subtitle: [Uneven columns in order-preserving v2 telemetry],
   authors: [Example Author],
   affiliations: [Example Institute],
   conference: [Probe],
   theme: "sky",
   size: "48x36",
+  font: "Libertinus Serif",
+  heading-font: "Libertinus Serif",
 )
 
 #poster-grid(

@@ -1,0 +1,66 @@
+#!/usr/bin/env python3
+"""Check both section header styles against the WCAG AA text threshold."""
+
+import json
+from pathlib import Path
+import subprocess
+import sys
+
+
+ROOT = Path(__file__).resolve().parents[1]
+MIN_CONTRAST = 4.5
+THEME_COLORS = """
+{
+  import "/src/themes.typ": themes
+  themes.pairs().map(((name, colors)) => (
+    name,
+    colors.sea.to-hex(),
+    colors.paper.to-hex(),
+    colors.page-fill.to-hex(),
+  ))
+}
+"""
+
+
+def luminance(hex_color):
+    values = bytes.fromhex(hex_color.removeprefix("#"))
+    if len(values) != 3:
+        raise ValueError(f"expected an opaque RGB color, got {hex_color}")
+    linear = []
+    for byte in values:
+        value = byte / 255
+        linear.append(value / 12.92 if value <= 0.04045 else ((value + 0.055) / 1.055) ** 2.4)
+    red, green, blue = linear
+    return 0.2126 * red + 0.7152 * green + 0.0722 * blue
+
+
+def contrast(a, b):
+    darker, lighter = sorted((luminance(a), luminance(b)))
+    return (lighter + 0.05) / (darker + 0.05)
+
+
+def main():
+    try:
+        result = subprocess.run(
+            ["typst", "eval", "--root", str(ROOT), "--format", "json", THEME_COLORS],
+            check=True, stdout=subprocess.PIPE, text=True,
+        )
+        themes = json.loads(result.stdout)
+        if not themes:
+            raise ValueError("no built-in themes")
+        ok = True
+        for name, sea, paper, page_fill in themes:
+            for label, colors in (("paper on sea", (paper, sea)), ("sea on page-fill", (sea, page_fill))):
+                ratio = contrast(*colors)
+                meets_aa = ratio >= MIN_CONTRAST
+                verdict = "pass" if meets_aa else f"below {MIN_CONTRAST}:1"
+                print(f"{name}: {label} {ratio:.2f}:1 ({verdict})")
+                ok = ok and meets_aa
+        return 0 if ok else 1
+    except (OSError, ValueError, subprocess.CalledProcessError) as exc:
+        print(f"check-theme-contrast: {exc}", file=sys.stderr)
+        return 2
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

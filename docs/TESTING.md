@@ -1,37 +1,84 @@
-# Layout Diagnostics Tests
+# Testing Paper-Typoster
 
-The regression suite validates `tools/poster-check.py`. The checker reads metadata exported by `poster-grid` and reports column imbalance, rendered-flow compression, and related layout findings.
+Use Typst 0.15.0 and Python 3.11 or newer. The Python checks and PNG tools use the standard library.
 
-## Run
+## Local checks
 
 ```bash
-bash tests/run.sh
+python3 -m unittest discover -s tests -v
+scripts/check-theme-contrast
+scripts/poster-check examples/poster.typ --profile agent
+scripts/poster-check examples/poster-sunset.typ --profile agent
+scripts/poster-check examples/poster.typ --input visual-ci=true --profile agent
+scripts/poster-check examples/poster-sunset.typ --input visual-ci=true --profile agent
 ```
 
-The suite prints `ALL PASS` with exit code `0`, or `FAILURES` with exit code `1`.
+The default examples use the poster font defaults. Set up the deterministic fonts before running with `visual-ci=true` or comparing a visual baseline. [Fonts and visual maintenance](CUSTOMIZATION.md#fonts-and-language)
 
-## Files
+The checker evaluates the document once for telemetry, then optionally compiles it to PNGs for physical page count and ink checks. Pixel QA is enabled by `--pixels` under the default human profile and always runs under `--profile agent`. The PNG render uses 48 PPI by default. Use `--save-meta` to retain the input for debugging and `--format json` for a structured report.
 
-- `run.sh`: compiles the synthetic probe, queries layout metadata, then runs the checker
-- `poster-layout-probe.typ`: synthetic poster with intentionally uneven section heights
-- `fixtures/layout-balanced.json`: balanced three-column metadata
-- `fixtures/layout-uneven.json`: uneven column metadata
-- `fixtures/layout-compressed.json`: rendered height below natural height
+```bash
+scripts/poster-check examples/poster.typ --pixels --save-meta /tmp/pt-layout.json
+python3 scripts/poster-check.py /tmp/pt-layout.json --page-count 1 --format json
+```
 
-The fixture JSON files bypass Typst compilation and test checker logic directly.
+For an existing JSON file, pass it or pipe it as `-` to the standalone geometry checker. `--page-count` is the actual physical page count when known. The expected count defaults to 1. The geometry checker reports an unknown count if the input provides measurements without a count. To export the same input without the wrapper, run:
 
-## Expected Exit Codes
+```bash
+typst eval --root . --in examples/poster.typ --format json \
+  'query(selector.or(<paper-typoster-page>, <paper-typoster-title>, <paper-typoster-layout>, <paper-typoster-section>)).map(m => m.value)' \
+  > /tmp/pt-layout.json
+```
 
-| 样本 | 退出码 | 触发 |
-|------|--------|------|
-| probe | 1 | intentionally uneven columns |
-| balanced | 0 | pass |
-| uneven | 1 | visual-balance failure |
-| compressed | 1 | rendered-flow compression |
+The checker takes an array of Paper-Typoster record values. The wrapper and the command above select the [four Paper-Typoster labels](DESIGN.md#v2-telemetry), so posters can include their own metadata.
 
-The probe, uneven, and compressed cases are intentionally bad layouts. The suite passes when each command returns its expected code.
+Pass `--rules FILE` to either command to override selected defaults with TOML. For example, the geometry checker uses `[shortfall.warn]` with `abs_em` and `rel_ratio`, `[page]` with `expected_count`, and `[flow]` with `compression_tolerance_pt` (0.5 pt by default). Geometry and pixel runs apply the same severity policy. [Supported rules and defaults](../scripts/poster-check.py)
 
-## Reference
+## Checker diagnostics
 
-- `tools/poster-check.py`、`tools/poster-rules.toml`
-- `docs/DESIGN.md`
+| Finding | Human | Agent | Trigger and action |
+| --- | --- | --- | --- |
+| `page_count_mismatch` | Error | Error | Physical count differs from expected. `trim_or_merge_sections`. |
+| `page_overflow` | Error | Error | Layout declares overflow or a rendered column exceeds the column budget beyond tolerance. `trim_or_merge_sections`. |
+| `flow_compression` | Error | Error | A rendered column is shorter than its natural height beyond tolerance. `report_bug`. |
+| `section_overflow_x` | Error | Error | A section reports horizontal overflow. `trim_or_wrap_wide_content`. |
+| `title_overflow` | Error | Error | Title band reports horizontal overflow or occupies more than 28% of the page height. `shorten_title_or_resize_logos`. |
+| `empty_section` | Error | Error | A section is marked empty or body height is at most 0.01 pt. `add_content`. |
+| `invalid_fit_state` | Error | Error | A recognized fit state contradicts its measurements. `report_bug`. |
+| `telemetry_missing` | Error | Error | Page, grid, or expected grid section telemetry is missing. `use_poster_grid`. |
+| `render_telemetry_mismatch` | Error | Error | Body ink appears outside the reported layout regions. `report_bug`. |
+| `column_imbalance` | Warning | Error | A column falls short of the tallest by at least 12 em and 22%. `rebalance_columns`. |
+| `edge_ink` | Warning | Error | Ink enters the outer margin region or exceeds the row-peak threshold there. `trim_or_wrap_wide_content`. |
+| `gutter_ink` | Warning | Error | Ink intrudes into a vertical column gutter. `trim_or_wrap_wide_content`. |
+| `hollow_section` | Warning | Error | A section body has almost no visible content beyond the page and card fills. `add_content`. |
+| `style_override_used` | Warning | Error | The explicit base size or a margin is smaller than the preset. `restore_preset_style`. |
+| `page_count_unknown` | Warning | Error | Geometry ran without a physical count. `pass_page_count`. |
+| `column_shortfall_warn` | Warning | Warning | A column falls short by at least 8 em or 15%. `rebalance_columns`. |
+| `column_range_warn` | Warning | Warning | The fill ratio differs by at least 0.15 between the tallest and shortest columns. `rebalance_columns`. |
+| `low_fill_ratio` | Warning | Warning | The highest column fill is below 0.65. `add_content_or_enlarge_figures`. |
+| `alternative_split_available` | Warning | Warning | Moving a boundary by one section reduces the height range by at least 25%, raises the maximum by at most 8%, and still fits. `rebalance_columns`. |
+
+The pixel stage uses the page fill from telemetry, with a border-color fallback when needed. It checks the page edge, the center of each vertical gutter, the reported boxes including standalone sections, and the body of each section. When a footer is present, the bottom margin is excluded from the edge test. The hollow-section check composites the card tint over the page fill and excludes the blended colors at rounded corners.
+
+Exit code `0` means the check passed, `1` means it found a failing diagnostic, and `2` means input or execution failed. Unknown schemas, missing required fields, non-finite measurements, negative dimensions, unknown fit states, and invalid splits are input errors. `--strict` treats warnings as failures. `--advisory` reports the findings without returning `1` and preserves exit code `2`. The JSON report contains a summary and a `diagnostics` array. Each diagnostic has a `type`, `severity`, `message`, and an `action` slug.
+
+## Fixtures
+
+| Path | Coverage |
+| --- | --- |
+| `tests/test_poster_check.py` | Geometry policy, malformed telemetry, and live Typst and pixel checks. |
+| `tests/poster-layout-probe.typ` | Live intentionally imbalanced layout. The agent profile reports the imbalance. |
+| `tests/fixtures/` | Direct custom themes, asymmetric columns, A0, open headers, README quick start, and invalid layouts for pixel QA. |
+| `tests/fixtures/panic/` | Expected compiler failures for bad or missing themes, invalid headers or columns, empty sections or textboxes, invalid metrics, and invalid balance modes. |
+| `tests/test_build_universe_package.py` | Package shape, manifest and README validation, and committed-ref behavior in temporary Git repositories. |
+| `tests/test_render_visuals.py` | Visual render command and atomic publication behavior. |
+| `tests/visual-baseline/` | Raster references for the two main examples and compact theme cases. |
+
+## Visual comparison
+
+```bash
+scripts/render-visuals /tmp/pt-visual-check
+scripts/compare-png tests/visual-baseline /tmp/pt-visual-check --diff-dir /tmp/pt-visual-diff
+```
+
+The comparator checks the file set and rendered pixels. Open the changed pages and diff images to locate any movement, color change, or font substitution. For an intentional change, review the matching CI renders before adopting them. [Baseline and release workflow](CUSTOMIZATION.md#visual-regression-and-previews)
