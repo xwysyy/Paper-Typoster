@@ -6,6 +6,8 @@ Start with the venue's dimensions and print requirements. Set `size` to the matc
 
 Write the main sections in reading order and pass them directly to `poster-grid`. Keep related evidence and explanation in the same `poster-section` when a column break between them would be confusing. Preserve the strength of the underlying claims. An illustrative result, sensitivity check, and validated finding serve different purposes and should be identified accordingly.
 
+Choose one finding a visitor should be able to pick out from a few feet away, and give it the most visible heading or callout. Where a section makes a specific claim, a heading such as “The surface dries first” lets a visitor follow the argument before reading the details.
+
 ```typst
 #poster-grid(
   columns: (1fr, 1.35fr, 1fr),
@@ -19,6 +21,12 @@ Write the main sections in reading order and pass them directly to `poster-grid`
 ```
 
 Use an integer `columns` for equal widths, or fractions to give a figure or wide table more horizontal room. The grid will determine the breaks from the sections and their measurements. `top` and `bottom` both take ordinary content, including a banner or metrics. Use `footer-left`, `footer-center`, or `footer-right` for a short footer in the page margin.
+
+## Work from the paper
+
+Start with the version of the paper the poster presents. Select the figure, table, or passage that supports each main claim. Reuse short sentences when they read well on the poster. When condensing a longer passage, preserve the comparison, the conditions under which it holds, and any uncertainty. For a dense table, select the rows and columns that support the point and keep the units and comparison labels needed to read them.
+
+For drafts that need a fidelity check, keep a short source map in the poster project. For each key claim, figure, and caption, record its location in the paper and whether it was quoted, shortened, or rephrased. When reviewing AI-drafted copy, use that map to check the numbers, qualifiers, and figure captions against the paper before editing for space.
 
 ## Choose components by purpose
 
@@ -56,7 +64,14 @@ Use a native `table` inside `figure` for data that is practical to typeset in Ty
 )
 ```
 
-The source repository includes `tools/wrap_table_standalone.tex` for cropping a LaTeX table. Set its `\TBL` macro to the table source path before loading it. Keep private research assets and source notes in the poster project. Use synthetic or licensed assets in public examples.
+From the source repository root, use `tools/wrap_table_standalone.tex` to compile a table fragment that omits the paper's preamble. For a fragment at `path/to/results-table.tex`, run:
+
+```bash
+pdflatex -halt-on-error -jobname=results-table \
+  '\def\TBL{path/to/results-table.tex}\input{tools/wrap_table_standalone.tex}'
+```
+
+Move the resulting PDF to the poster's figures directory. The [48 × 36 in example](../examples/poster.typ) embeds a bundled table this way. Keep private research assets and source notes in the poster project. Use synthetic or licensed assets in public examples.
 
 ## Check and revise
 

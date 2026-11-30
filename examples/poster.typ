@@ -68,7 +68,7 @@
     *Research question.* Can compile-time measurement balance a poster under a fixed page budget while preserving the order of its scientific argument?
   ],
   bottom: poster-banner(accent: false)[
-    *Reproducibility.* This poster uses synthetic sections, illustrative results, and native Typst figures and tables. The example runs without a data download.
+    *Reproducibility.* This poster uses synthetic data, native Typst figures, and a bundled LaTeX results table. The example runs without a data download.
   ],
 
   poster-section[Problem][
@@ -197,14 +197,8 @@
     In this illustrative comparison, height-based cuts have their largest effect on drafts with mixed media. A large figure beside two short prose sections makes equal section counts a poor predictor of the fill spread.
 
     #figure(
-      table(
-        columns: (1.35fr, 1fr, 1fr),
-        table.header([Draft profile], [Equal count], [Measured]),
-        [Prose-heavy], [17 pp], [6 pp],
-        [Mixed media], [38 pp], [9 pp],
-        table.hline(),
-        [All drafts], [26 pp], [8 pp],
-      ),
+      image("figures/results-table.pdf", width: 72%),
+      kind: table,
       caption: [Illustrative median spread by profile, in percentage points (pp).],
     )
 
