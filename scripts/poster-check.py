@@ -13,7 +13,7 @@ from collections import Counter, defaultdict
 from pathlib import Path
 from typing import Any
 
-SCHEMAS = {f"paper-typoster-{kind}/v2": kind for kind in ("page", "title", "layout", "section")}
+SCHEMAS = {f"paper-typoster-{kind}/v2": kind for kind in ("page", "title", "layout", "section", "card-overflow")}
 REPORT_SCHEMA = "paper-typoster-check/v2"
 # The exporter uses this threshold to choose its fit.state. Checker rules
 # separately decide how large a height difference merits a finding.
@@ -41,6 +41,7 @@ DIAGNOSTICS = {
     "page_overflow": ("trim_or_merge_sections", ERROR),
     "flow_compression": ("report_bug", ERROR),
     "section_overflow_x": ("trim_or_wrap_wide_content", ERROR),
+    "card_overflow_x": ("trim_or_wrap_wide_content", ERROR),
     "title_overflow": ("shorten_title_or_resize_logos", ERROR),
     "empty_section": ("add_content", ERROR),
     "invalid_fit_state": ("report_bug", ERROR),
@@ -162,6 +163,12 @@ def _check_section(record: dict, where: str) -> None:
         _integer(column, f"{where}.column", 1)
 
 
+def _check_card_overflow(record: dict, where: str) -> None:
+    _position(record, where, "x_pt", "y_pt")
+    _string(_required(record, "component", where), f"{where}.component")
+    _integer(_required(record, "card_index", where), f"{where}.card_index", 1)
+
+
 def _valid_splits(splits: list[int], column_count: int, section_count: int) -> bool:
     if splits[0] != 0 or splits[-1] != section_count:
         return False
@@ -234,7 +241,13 @@ def _check_layout(record: dict, where: str) -> None:
     _sizes(fit, fit_where, "max_fill_ratio", "min_fill_ratio", "range_ratio", "page_overflow_ratio")
 
 
-RECORD_CHECKS = {"page": _check_page, "title": _check_title, "layout": _check_layout, "section": _check_section}
+RECORD_CHECKS = {
+    "page": _check_page,
+    "title": _check_title,
+    "layout": _check_layout,
+    "section": _check_section,
+    "card-overflow": _check_card_overflow,
+}
 
 
 def parse_telemetry(raw: Any) -> dict[str, list[dict]]:
@@ -549,6 +562,15 @@ def check_geometry(
                 report, "empty_section", f"Section {name!r} has no measurable content.",
                 page=page, details={"title": name, "body_height_pt": section["body_height_pt"]},
             )
+    for card in records["card-overflow"]:
+        component = card["component"]
+        index = card["card_index"]
+        add_diagnostic(
+            report, "card_overflow_x",
+            f"Card {index} in {component} exceeds its content width at ({card['x_pt']:.1f}, {card['y_pt']:.1f}) pt.",
+            page=card["page"],
+            details={key: card[key] for key in ("component", "card_index", "x_pt", "y_pt")},
+        )
     _check_section_coverage(report, records["layout"], records["section"])
     for layout in records["layout"]:
         _check_fit(report, layout, pages.get(layout["page"]), rules["flow"]["compression_tolerance_pt"])

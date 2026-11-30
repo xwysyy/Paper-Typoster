@@ -23,7 +23,7 @@ read_png = runpy.run_path(str(SCRIPTS / "compare-png"))["read_png"]
 COLOR_TOLERANCE = 16
 META_QUERY = (
     "query(selector.or(<paper-typoster-page>, <paper-typoster-title>, "
-    "<paper-typoster-layout>, <paper-typoster-section>)).map(m => m.value)"
+    "<paper-typoster-layout>, <paper-typoster-section>, <paper-typoster-card-overflow>)).map(m => m.value)"
 )
 
 

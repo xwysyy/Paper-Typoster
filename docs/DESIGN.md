@@ -25,7 +25,7 @@ The writing area available to the columns is the remaining body region after the
 
 ## v2 telemetry
 
-The checker queries the four labels below. A measurement pass does not insert records into the query stream. Coordinates are physical points from the top-left of the relevant physical page (`x` grows rightward, `y` downward). Page numbers and column indices start at 1. Section indices in splits and column ranges start at 0. An `end` index is exclusive.
+The checker queries the labels below. A measurement pass does not insert records into the query stream. Coordinates are physical points from the top-left of the relevant physical page (`x` grows rightward, `y` downward). Page numbers and column indices start at 1. Section indices in splits and column ranges start at 0. An `end` index is exclusive.
 
 | Label | Schema | Record |
 | --- | --- | --- |
@@ -33,6 +33,7 @@ The checker queries the four labels below. A measurement pass does not insert re
 | `<paper-typoster-title>` | `paper-typoster-title/v2` | `page`, `x_pt`, `y_pt`, `width_pt`, `height_pt`, `page_height_pt`, `height_ratio`, and `overflow_x`. A poster without a title band has no title record. |
 | `<paper-typoster-layout>` | `paper-typoster-layout/v2` | `id`, `page`, `column_count`, `section_count`, `balance`, `col_widths_pt`, `gutter_pt`, `section_gap_pt`, `base_size_pt`, `grid_origin_pt` with `x` and `y`, `layout_container_height_pt`, and `available_height_pt`. The band fields are `top_band_height_pt`, `top_band_y_pt`, `top_band_page`, and their `bottom_band_*` counterparts. Omitted bands have zero height and null origins and pages. |
 | `<paper-typoster-section>` | `paper-typoster-section/v2` | `title`, `header_style`, `page`, `column`, `x_pt`, `y_pt`, `width_pt`, `height_pt`, `body_y_pt`, `body_height_pt`, `overflow_x`, and `empty`. A standalone section has `column: null`. |
+| `<paper-typoster-card-overflow>` | `paper-typoster-card-overflow/v2` | `component`, `card_index` (one-based input order), `page`, `x_pt`, and `y_pt`. A card row clips paint at each card boundary and exports a record when an unbreakable body exceeds the width inside the inset. |
 
 The grid's `splits` start at 0, end at `section_count`, and give the boundaries of `columns`. `section_heights_pt` holds each section's height at its assigned width. `section_heights_by_column_pt` holds the full matrix, with one row per column and one entry per section. The checker uses the matrix to evaluate reassignment across unequal widths.
 

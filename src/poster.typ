@@ -1,5 +1,5 @@
 #import "themes.typ": _resolve-theme, _theme-state
-#import "elements.typ": _heading-font-state, paper-typoster-elements
+#import "elements.typ": _heading-font-state, _overflows-x, paper-typoster-elements
 
 #let paper-typoster-sizes = (
   "48x36": (width: 48in, height: 36in),
@@ -53,13 +53,6 @@
   if style not in ("bar", "open") {
     panic("paper-typoster: header-style must be `bar` or `open`, got " + repr(style))
   }
-}
-
-// Wrapping and width-dependent components can change height. An unbreakable
-// element that exceeds its slot retains its height.
-#let _overflows-x(body, bounded, width) = {
-  let natural = measure(body)
-  natural.width > width + _epsilon and calc.abs(bounded.height - natural.height) <= _epsilon
 }
 
 #let poster-title(

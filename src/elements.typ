@@ -117,8 +117,14 @@
 ]
 
 
+// Content that wraps to its slot can be wider at its natural width.
+#let _overflows-x(body, bounded, width) = {
+  let natural = measure(body)
+  natural.width > width + 0.01pt and calc.abs(bounded.height - natural.height) <= 0.01pt
+}
+
 // Measure each card with the width and inset the grid will actually use.
-#let _card-row(bodies, gutter, inset, radius, fill, width: 100%) = block(
+#let _card-row(component, bodies, gutter, inset, radius, fill, width: 100%) = block(
   width: width,
   breakable: false,
   layout(size => {
@@ -133,13 +139,36 @@
       inset: inset,
       radius: radius,
       fill: fill,
+      clip: true,
       align(top, body),
     )
     let height = calc.max(..bodies.map(body => measure(card(body)).height))
     grid(
       columns: (1fr,) * count,
       column-gutter: gap,
-      ..bodies.map(body => card(body, height: height)),
+      ..bodies.enumerate().map(((index, body)) => {
+        card({
+          // Lay out the probe without changing the card body's flow.
+          place(top + left, layout(inner => {
+            let bounded = measure(body, width: inner.width)
+            if _overflows-x(body, bounded, inner.width) {
+              // Metadata from trial layouts is discarded by measure.
+              context {
+                let pos = here().position()
+                [#metadata((
+                  schema: "paper-typoster-card-overflow/v2",
+                  component: component,
+                  card_index: index + 1,
+                  page: pos.page,
+                  x_pt: pos.x.pt(),
+                  y_pt: pos.y.pt(),
+                )) <paper-typoster-card-overflow>]
+              }
+            }
+          }))
+          body
+        }, height: height)
+      }),
     )
   }),
 )
@@ -152,7 +181,7 @@
   } else if bodies.len() == 1 {
     block(width: width, fill: fill, inset: inset, radius: radius, bodies.first())
   } else {
-    _card-row(bodies, gutter, inset, radius, fill, width: width)
+    _card-row("textbox", bodies, gutter, inset, radius, fill, width: width)
   }
 }
 
@@ -219,7 +248,7 @@
       block(below: 0.28em, value(scale))
       label
     }))
-    _card-row(tiles, gutter, inset, radius, t.skyll)
+    _card-row("stat-strip", tiles, gutter, inset, radius, t.skyll)
   }
 }
 
@@ -246,6 +275,7 @@
       body
     }
     _card-row(
+      "compare-box",
       (card(left-title, left), card(right-title, right)),
       gutter,
       inset,

@@ -80,6 +80,36 @@ class PixelTest(unittest.TestCase):
         self.assertEqual(status, 1, diagnostics)
         self.assertEqual(errors, {"gutter_ink"})
 
+    def test_card_overflow_is_reported_at_the_placed_width(self):
+        poster = """
+#poster-grid(
+  columns: COLUMNS,
+  poster-section[Intro][Data.],
+  poster-section[Types][
+    #textbox(
+      [P
+
+        #grid(columns: (46pt, 42pt), [Format], [Budget])
+      ],
+      [No],
+    )
+    Grid labels should fit.
+  ],
+)
+"""
+        for columns, expected in (("2", 1), ("(1fr, 5fr)", 0)):
+            with self.subTest(columns=columns):
+                status, diagnostics = self.check_poster(poster.replace("COLUMNS", columns))
+                overflows = [item for item in diagnostics if item["type"] == "card_overflow_x"]
+                self.assertEqual(len(overflows), expected, diagnostics)
+                self.assertEqual(status, expected, diagnostics)
+                if expected:
+                    errors = {item["type"] for item in diagnostics if item["severity"] == "error"}
+                    self.assertEqual(errors, {"card_overflow_x"})
+                    self.assertEqual(overflows[0]["page"], 1)
+                    self.assertEqual(overflows[0]["details"]["component"], "textbox")
+                    self.assertEqual(overflows[0]["details"]["card_index"], 1)
+
     def test_hollow_tinted_cards_ignore_fill_and_corner_antialiasing(self):
         for tint in ("#33669966", "#113355"):
             with self.subTest(tint=tint):

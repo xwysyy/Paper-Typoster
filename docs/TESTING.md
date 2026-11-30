@@ -26,11 +26,11 @@ For an existing JSON file, pass it or pipe it as `-` to the standalone geometry 
 
 ```bash
 typst eval --root . --in examples/poster.typ --format json \
-  'query(selector.or(<paper-typoster-page>, <paper-typoster-title>, <paper-typoster-layout>, <paper-typoster-section>)).map(m => m.value)' \
+  'query(selector.or(<paper-typoster-page>, <paper-typoster-title>, <paper-typoster-layout>, <paper-typoster-section>, <paper-typoster-card-overflow>)).map(m => m.value)' \
   > /tmp/pt-layout.json
 ```
 
-The checker takes an array of Paper-Typoster record values. The wrapper and the command above select the [four Paper-Typoster labels](DESIGN.md#v2-telemetry), so posters can include their own metadata.
+The checker takes an array of Paper-Typoster record values. The wrapper and the command above select the [Paper-Typoster labels](DESIGN.md#v2-telemetry), so posters can include their own metadata.
 
 Pass `--rules FILE` to either command to override selected defaults with TOML. For example, the geometry checker uses `[shortfall.warn]` with `abs_em` and `rel_ratio`, `[page]` with `expected_count`, and `[flow]` with `compression_tolerance_pt` (0.5 pt by default). Geometry and pixel runs apply the same severity policy. [Supported rules and defaults](../scripts/poster-check.py)
 
@@ -42,6 +42,7 @@ Pass `--rules FILE` to either command to override selected defaults with TOML. F
 | `page_overflow` | Error | Error | Layout declares overflow or a rendered column exceeds the column budget beyond tolerance. `trim_or_merge_sections`. |
 | `flow_compression` | Error | Error | A rendered column is shorter than its natural height beyond tolerance. `report_bug`. |
 | `section_overflow_x` | Error | Error | A section reports horizontal overflow. `trim_or_wrap_wide_content`. |
+| `card_overflow_x` | Error | Error | Unbreakable content exceeds its card's inner width. The report gives the component, card index, page, and position. `trim_or_wrap_wide_content`. |
 | `title_overflow` | Error | Error | Title band reports horizontal overflow or occupies more than 28% of the page height. `shorten_title_or_resize_logos`. |
 | `empty_section` | Error | Error | A section is marked empty or body height is at most 0.01 pt. `add_content`. |
 | `invalid_fit_state` | Error | Error | A recognized fit state contradicts its measurements. `report_bug`. |
