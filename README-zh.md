@@ -1,6 +1,6 @@
 # Paper-Typoster
 
-简体中文 · [English](https://github.com/xwysyy/Paper-Typoster/blob/v0.2.0/README.md)
+简体中文 · [English](./README.md)
 
 Paper-Typoster 用 Typst 排版学术海报。模板先按候选列宽测量每个章节，再在保持阅读顺序的前提下选择分栏位置。编译时会导出页面、标题区、列网格和章节的尺寸与坐标，供版面检查使用。
 
@@ -8,9 +8,9 @@ Paper-Typoster 用 Typst 排版学术海报。模板先按候选列宽测量每�
 
 ## 预览
 
-![浅色渐变页眉和开放式章节标题的 sky 配色入门海报](https://raw.githubusercontent.com/xwysyy/Paper-Typoster/v0.2.0/thumbnail.png)
+![浅色渐变页眉和开放式章节标题的 sky 配色入门海报](https://raw.githubusercontent.com/xwysyy/Paper-Typoster/3bda088aff36cdc6da6aaf516862120799208116/thumbnail.png)
 
-上图是 `template/main.typ` 生成的三列 `a1-landscape` 入门海报，使用 `sky` 配色和默认的 `clean` 风格。完整的 48 × 36 英寸会议海报见 [示例源码](https://github.com/xwysyy/Paper-Typoster/tree/v0.2.0/examples)。
+上图是 `template/main.typ` 生成的三列 `a1-landscape` 入门海报，使用 `sky` 配色和默认的 `clean` 风格。完整的 48 × 36 英寸会议海报见 [示例源码](https://github.com/xwysyy/Paper-Typoster/tree/3bda088aff36cdc6da6aaf516862120799208116/examples)。
 
 ## 快速开始
 
@@ -64,7 +64,7 @@ typst compile main.typ
 | `poster-banner` | 横跨海报呈现研究问题或参考资料。 |
 | `info`、`red`、`bred`、`yellow`、`byellow` | 对齐标签和值，或为短语添加颜色强调。 |
 
-默认尺寸 `48x36` 为 48 × 36 英寸。其他英制预设有 `60x36`、`72x36`、`36x48` 和 `24x36`。ISO 预设包括 `a0`、`a0-landscape`、`a1` 和 `a1-landscape`。用 `paper` 设置自定义尺寸，用 `font`、`heading-font` 和 `code-font` 指定当前环境可用的字体。[预设尺寸与默认字体](https://github.com/xwysyy/Paper-Typoster/blob/v0.2.0/docs/CUSTOMIZATION.md)
+默认尺寸 `48x36` 为 48 × 36 英寸。其他英制预设有 `60x36`、`72x36`、`36x48` 和 `24x36`。ISO 预设包括 `a0`、`a0-landscape`、`a1` 和 `a1-landscape`。用 `paper` 设置自定义尺寸，用 `font`、`heading-font` 和 `code-font` 指定当前环境可用的字体。[预设尺寸与默认字体](https://github.com/xwysyy/Paper-Typoster/blob/3bda088aff36cdc6da6aaf516862120799208116/docs/CUSTOMIZATION.md)
 
 ## 配色与风格
 
@@ -72,7 +72,7 @@ typst compile main.typ
 
 | `style: "clean"`（默认） | `style: "classic"` |
 | --- | --- |
-| ![sunset 配色、渐变页眉与开放式章节标题](https://raw.githubusercontent.com/xwysyy/Paper-Typoster/v0.2.0/assets/preview-sunset-clean.png) | ![sunset 配色、素底页眉与实底章节标题栏](https://raw.githubusercontent.com/xwysyy/Paper-Typoster/v0.2.0/assets/preview-sunset-classic.png) |
+| ![sunset 配色、渐变页眉与开放式章节标题](https://raw.githubusercontent.com/xwysyy/Paper-Typoster/3bda088aff36cdc6da6aaf516862120799208116/assets/preview-sunset-clean.png) | ![sunset 配色、素底页眉与实底章节标题栏](https://raw.githubusercontent.com/xwysyy/Paper-Typoster/3bda088aff36cdc6da6aaf516862120799208116/assets/preview-sunset-classic.png) |
 | `title-style: "tinted"` 将浅色渐变铺到页面上、左、右三边。 | `title-style: "plain"` 让页眉沿用页面底色。 |
 | `header-style: "open"` 在章节标题下方加渐隐横线。 | `header-style: "bar"` 将浅色章节标题放在实底色栏中。 |
 
@@ -90,11 +90,11 @@ typst compile main.typ
 
 ## 文档
 
-- [海报写作与版面检查](https://github.com/xwysyy/Paper-Typoster/blob/v0.2.0/docs/AUTHORING.md)
-- [视觉设计、分栏和遥测](https://github.com/xwysyy/Paper-Typoster/blob/v0.2.0/docs/DESIGN.md)
-- [自定义与发布打包](https://github.com/xwysyy/Paper-Typoster/blob/v0.2.0/docs/CUSTOMIZATION.md)
-- [自定义主题提示词](https://github.com/xwysyy/Paper-Typoster/blob/v0.2.0/docs/THEME-GENERATOR.md)
-- [测试与视觉回归](https://github.com/xwysyy/Paper-Typoster/blob/v0.2.0/docs/TESTING.md)
+- [海报写作与版面检查](https://github.com/xwysyy/Paper-Typoster/blob/3bda088aff36cdc6da6aaf516862120799208116/docs/AUTHORING.md)
+- [视觉设计、分栏和遥测](https://github.com/xwysyy/Paper-Typoster/blob/3bda088aff36cdc6da6aaf516862120799208116/docs/DESIGN.md)
+- [自定义与发布打包](https://github.com/xwysyy/Paper-Typoster/blob/3bda088aff36cdc6da6aaf516862120799208116/docs/CUSTOMIZATION.md)
+- [自定义主题提示词](https://github.com/xwysyy/Paper-Typoster/blob/3bda088aff36cdc6da6aaf516862120799208116/docs/THEME-GENERATOR.md)
+- [测试与视觉回归](https://github.com/xwysyy/Paper-Typoster/blob/3bda088aff36cdc6da6aaf516862120799208116/docs/TESTING.md)
 
 主题配色和字体设置沿用 [xwysyy-typst 0.5.0](https://github.com/xwysyy/xwysyy-typst/tree/v0.5.0) 的做法。
 
