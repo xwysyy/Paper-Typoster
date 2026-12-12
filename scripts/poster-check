@@ -170,7 +170,14 @@ def page_regions(records, manifest, width, height, scale):
         page_width - margins["left"] - margins["right"], body_bottom - margins["top"],
         (pad_x, pad_x),
     )
-    edges = [(0, 0, left, height), (right, 0, width, height), (0, 0, width, top)]
+    # Only a painted title claims the margins. A preset alone may have no
+    # title, or a standalone poster-title may override the page's style.
+    tint_bottom = max((math.ceil(title["tint_bottom_pt"] * scale) for title in records["title"]
+                       if title["page"] == page and title["title_style"] == "tinted"), default=0)
+    if tint_bottom:
+        coverage.append((0, 0, width, tint_bottom))
+    edges = [(0, tint_bottom, left, height), (right, tint_bottom, width, height),
+             (0, tint_bottom, width, top)]
     if manifest["has_footer"]:
         coverage.append((left, max(0, math.floor(body_bottom * scale) - pad_y), right, height))
     else:

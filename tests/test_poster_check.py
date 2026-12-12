@@ -45,6 +45,8 @@ def telemetry(
         "skyll_hex": "#f4f9ff",
         "style_overridden": False,
         "has_footer": False,
+        "style": "classic",
+        "title_style": "plain",
         "header_style": "bar",
         "theme_name": "sky",
         "base_size_pt": 20,
@@ -52,6 +54,8 @@ def telemetry(
     }
     title = {
         "schema": "paper-typoster-title/v2",
+        "title_style": "plain",
+        "tint_bottom_pt": None,
         "page": 1,
         "x_pt": 40,
         "y_pt": 40,
@@ -213,7 +217,9 @@ class GeometryTest(unittest.TestCase):
         for height_ratio, overflow_x in ((0.29, False), (0.10, True)):
             with self.subTest(height_ratio=height_ratio, overflow_x=overflow_x):
                 values = telemetry()
-                values[1].update(height_ratio=height_ratio, height_pt=height_ratio * 1000, overflow_x=overflow_x)
+                values[0].update(style="clean", title_style="tinted")
+                values[1].update(title_style="tinted", tint_bottom_pt=125, height_ratio=height_ratio,
+                                 height_pt=height_ratio * 1000, overflow_x=overflow_x)
                 finding = self.findings(values)["title_overflow"]
                 self.assertEqual(finding["action"], "shorten_title_or_resize_logos")
                 self.assertEqual(finding["severity"], "error")
@@ -286,6 +292,11 @@ class GeometryTest(unittest.TestCase):
             (2, "schema", "paper-typoster-layout/v999", "unsupported"),
             (0, "page_height_pt", float("inf"), "finite"),
             (0, "base_size_pt", True, "finite"),
+            (0, "style", "tinted", "style"),
+            (0, "title_style", "clean", "title_style"),
+            (0, "header_style", "plain", "header_style"),
+            (1, "title_style", "open", "title_style"),
+            (1, "tint_bottom_pt", 125, "tint_bottom_pt"),
             (1, "height_pt", -2, "at least"),
             (2, "splits", [0, 2, 1, 3], "partition"),
             (2, "splits", [0, 1, 1, 3], "partition"),
@@ -298,6 +309,14 @@ class GeometryTest(unittest.TestCase):
                 result = self.cli(values, "--advisory", "--page-count", "1")
                 self.assertEqual(result.returncode, 2, result.stderr)
                 self.assertIn(expected, json.loads(result.stdout)["error"])
+
+    def test_tinted_title_needs_a_boundary_inside_its_box(self):
+        for bottom in (None, 39, 141):
+            with self.subTest(bottom=bottom):
+                values = telemetry()
+                values[1].update(title_style="tinted", tint_bottom_pt=bottom)
+                with self.assertRaisesRegex(geometry.TelemetryError, "tint_bottom_pt"):
+                    geometry.parse_telemetry(values)
 
     def test_missing_required_field_and_untyped_metadata(self):
         values = telemetry()

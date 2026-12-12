@@ -10,7 +10,8 @@ import sys
 ROOT = Path(__file__).resolve().parents[1]
 BASELINE = ROOT / "tests" / "visual-baseline"
 PREVIEWS = {
-    "preview-sunset-open.png": "theme-sunset-open.png",
+    "preview-sunset-clean.png": "theme-sunset-clean.png",
+    "preview-sunset-classic.png": "theme-sunset-classic.png",
 }
 
 

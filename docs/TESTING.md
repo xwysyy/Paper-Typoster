@@ -13,7 +13,7 @@ scripts/poster-check examples/poster.typ --input visual-ci=true --profile agent
 scripts/poster-check examples/poster-sunset.typ --input visual-ci=true --profile agent
 ```
 
-The default examples use the poster font defaults. Set up the deterministic fonts before running with `visual-ci=true` or comparing a visual baseline. [Fonts and visual maintenance](CUSTOMIZATION.md#fonts-and-language)
+The `sky` example uses `clean` and the `sunset` example uses `classic`. Both use the poster font defaults. For each palette, `check-theme-contrast` checks both section heading styles against their backgrounds. It also checks the title, subtitle, affiliation, and conference colors against the darkest gradient stop. Set up the deterministic fonts before running with `visual-ci=true` or comparing a visual baseline. [Fonts and visual maintenance](CUSTOMIZATION.md#fonts-and-language)
 
 The checker evaluates the document once for telemetry, then optionally compiles it to PNGs for physical page count and ink checks. Pixel QA is enabled by `--pixels` under the default human profile and always runs under `--profile agent`. The PNG render uses 48 PPI by default. Use `--save-meta` to retain the input for debugging and `--format json` for a structured report.
 
@@ -59,7 +59,7 @@ Pass `--rules FILE` to either command to override selected defaults with TOML. F
 | `low_fill_ratio` | Warning | Warning | The highest column fill is below 0.65. `add_content_or_enlarge_figures`. |
 | `alternative_split_available` | Warning | Warning | Moving a boundary by one section reduces the height range by at least 25%, raises the maximum by at most 8%, and still fits. `rebalance_columns`. |
 
-The pixel stage uses the page fill from telemetry, with a border-color fallback when needed. It checks the page edge, the center of each vertical gutter, the reported boxes including standalone sections, and the body of each section. When a footer is present, the bottom margin is excluded from the edge test. The hollow-section check composites the card tint over the page fill and excludes the blended colors at rounded corners.
+The pixel stage uses the page fill from telemetry, with a border-color fallback when needed. A `tinted` title record covers the page width from the top edge to `tint_bottom_pt`. A `plain` title or a page with no title keeps the usual margin checks. Titles and logos remain subject to `title_overflow` in both styles. The checker resumes both side margin checks immediately below the gradient. It checks the page edge, the center of each vertical gutter, the reported boxes including standalone sections, and the body of each section. When a footer is present, the bottom margin is excluded from the edge test. The hollow-section check composites the card tint over the page fill and excludes the blended colors at rounded corners.
 
 The checker exits `0` when no diagnostic fails, `1` when a diagnostic fails, and `2` for input or execution errors. `--strict` treats warnings as failures. `--advisory` returns `0` while still reporting fail-level diagnostics and a `fail` summary when applicable. Corrupt input and other input or execution errors still return `2`.
 
@@ -71,10 +71,12 @@ The JSON diagnostic report contains a summary and a `diagnostics` array. Each di
 | --- | --- |
 | `tests/test_poster_check.py` | Geometry policy, malformed telemetry, and live Typst and pixel checks. |
 | `tests/poster-layout-probe.typ` | Live intentionally imbalanced layout. The agent profile reports the imbalance. |
-| `tests/fixtures/` | Direct custom themes, asymmetric columns, A0, open headers, and invalid layouts for pixel QA. |
-| `tests/fixtures/panic/` | Expected compiler failures for bad or missing themes, invalid headers or columns, empty sections or textboxes, invalid metrics, and invalid balance modes. |
+| `tests/fixtures/` | Direct custom themes, asymmetric columns, A0, both style presets, standalone tinted titles, local heading overrides, and invalid layouts for pixel QA. |
+| `tests/fixtures/panic/` | Expected compiler failures for bad or missing themes, invalid styles, titles, headers or columns, empty sections or textboxes, invalid metrics, and invalid balance modes. |
 | `tests/test_build_universe_package.py` | Package shape, manifest and README validation, matching README quick starts, and committed-ref behavior in temporary Git repositories. |
-| `tests/test_render_visuals.py` | Visual render command and atomic publication behavior. |
+| `tests/test_poster_geometry.py` | Style inheritance, physical bleed with different margins, unchanged title height and grid origin, logo and footer slots, and rule spacing. |
+| `tests/test_poster_pixels.py` | Title overflow, margin ink below a tinted title, gutter ink, standalone sections, and card checks. |
+| `tests/test_render_visuals.py` | Visual render command, atomic publication, baseline filenames, and matching README previews. |
 | `tests/visual-baseline/` | Raster references for the two main examples and compact theme cases. |
 
 ## Visual comparison

@@ -5,7 +5,7 @@
   ..example-title,
   ..example-fonts,
   theme: "sunset",
-  header-style: "open",
+  style: "classic",
   size: "48x36",
   left-logo: image("figures/example-university-sunset.svg", height: 2.9in),
   right-logo: image("figures/posterconf-sunset.svg", height: 2.9in),

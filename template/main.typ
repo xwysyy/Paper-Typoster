@@ -7,6 +7,7 @@
   affiliations: [Open Example Lab · Environmental Measurement Group],
   conference: [Field Sensing Workshop 2026],
   theme: "sky",
+  // Set style: "classic" for a plain title and solid section bars.
   size: "a1-landscape",
   base-size: 26pt,
   // These fonts ship with Typst.

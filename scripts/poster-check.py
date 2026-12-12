@@ -136,6 +136,8 @@ def _check_page(record: dict, where: str) -> None:
     _sizes(margins, f"{where}.margin_pt", "left", "right", "top", "bottom")
     _bools(record, where, "style_overridden", "has_footer")
     _string(_required(record, "theme_name", where), f"{where}.theme_name")
+    _enum(_required(record, "style", where), f"{where}.style", ("clean", "classic"))
+    _enum(_required(record, "title_style", where), f"{where}.title_style", ("plain", "tinted"))
     _enum(_required(record, "header_style", where), f"{where}.header_style", ("bar", "open"))
     for key in ("page_fill_hex", "skyll_hex"):
         value = _required(record, key, where)
@@ -150,6 +152,14 @@ def _check_title(record: dict, where: str) -> None:
     _sizes(record, where, "width_pt", "height_pt", "height_ratio")
     _sizes(record, where, "page_height_pt", positive=True)
     _bools(record, where, "overflow_x")
+    _enum(_required(record, "title_style", where), f"{where}.title_style", ("plain", "tinted"))
+    bottom = _required(record, "tint_bottom_pt", where)
+    if record["title_style"] == "tinted":
+        _number(bottom, f"{where}.tint_bottom_pt", positive=True)
+        if not record["y_pt"] <= bottom <= record["y_pt"] + record["height_pt"]:
+            raise TelemetryError(f"{where}.tint_bottom_pt must lie within the title band")
+    elif bottom is not None:
+        raise TelemetryError(f"{where}.tint_bottom_pt must be null for a plain title")
 
 
 def _check_section(record: dict, where: str) -> None:

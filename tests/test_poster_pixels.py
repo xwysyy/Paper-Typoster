@@ -40,6 +40,32 @@ class PixelTest(unittest.TestCase):
         self.assertIn(result.returncode, (0, 1), report)
         return result.returncode, report["diagnostics"]
 
+    def test_tinted_title_only_exempts_the_painted_margins(self):
+        poster = """
+#poster-title([Drift], title-style: "tinted")
+#poster-grid(columns: 1, poster-section[Samples][
+  MARK
+  Four samples.
+])
+"""
+        for mark in ("", "#place(top + right, dx: 34pt, rect(width: 16pt, height: 8pt, fill: black))"):
+            with self.subTest(mark=mark):
+                status, diagnostics = self.check_poster(poster.replace("MARK", mark))
+                errors = {item["type"] for item in diagnostics if item["severity"] == "error"}
+                self.assertEqual(status, int(bool(mark)), diagnostics)
+                self.assertEqual(errors, {"edge_ink"} if mark else set())
+
+    def test_tinted_title_does_not_hide_oversized_text_or_logos(self):
+        for title in ('[UnbreakableWord]', '[Drift], left-logo: rect(width: 400pt, height: 20pt)',
+                      '[Drift], right-logo: rect(width: 50pt, height: 150pt)'):
+            with self.subTest(title=title):
+                status, diagnostics = self.check_poster(f"""
+#poster-title({title})
+#poster-grid(columns: 1, poster-section[Samples][Four samples.])
+""")
+                self.assertEqual(status, 1, diagnostics)
+                self.assertIn("title_overflow", {item["type"] for item in diagnostics})
+
     def test_user_metadata_does_not_enter_the_checker(self):
         status, diagnostics = self.check_poster("""
 #metadata((name: "specimens", count: 4)) <custom>
@@ -84,7 +110,7 @@ class PixelTest(unittest.TestCase):
         poster = """
 #poster-grid(
   columns: COLUMNS,
-  poster-section[Intro][Data.],
+  poster-section[Set][Data.],
   poster-section[Types][
     #textbox(
       [P

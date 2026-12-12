@@ -13,9 +13,9 @@ ROOT = Path(__file__).resolve().parents[1]
 RENDER = ROOT / "scripts" / "render-visuals"
 PNG = runpy.run_path(str(ROOT / "scripts" / "compare-png"))
 EXPECTED = {
-    "poster-sky.png", "poster-sunset.png", "theme-sky-bar.png",
-    "theme-sky-open.png", "theme-sunset-open.png", "theme-forest-bar.png",
-    "theme-midnight-bar.png", "theme-violet-bar.png", "theme-graphite-bar.png",
+    "poster-sky-clean.png", "poster-sunset-classic.png", "theme-sky-clean.png",
+    "theme-sunset-clean.png", "theme-sunset-classic.png", "theme-forest-clean.png",
+    "theme-midnight-clean.png", "theme-violet-clean.png", "theme-graphite-clean.png",
 }
 FAKE_TYPST = """\
 import base64
@@ -61,9 +61,16 @@ class RenderVisualsTest(unittest.TestCase):
             env=dict(self.env, PT_TEST_FAIL=fail),
         )
 
+    def test_baseline_and_readme_previews_match_the_visual_set(self):
+        baseline = ROOT / "tests/visual-baseline"
+        self.assertEqual({path.name for path in baseline.glob("*.png")}, EXPECTED)
+        for style in ("clean", "classic"):
+            preview = ROOT / f"assets/preview-sunset-{style}.png"
+            self.assertEqual(preview.read_bytes(), (baseline / f"theme-sunset-{style}.png").read_bytes())
+
     def test_publishes_complete_ci_set_with_requested_ppi(self):
         self.output.mkdir()
-        (self.output / "poster-sky.png").write_bytes(b"old image")
+        (self.output / "poster-sky-clean.png").write_bytes(b"old image")
         result = self.render("--ppi", "36")
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertEqual({path.name for path in self.output.iterdir()}, EXPECTED)
@@ -81,14 +88,14 @@ class RenderVisualsTest(unittest.TestCase):
                 if target.stem.startswith("theme-"):
                     _, theme, style = target.stem.split("-")
                     self.assertIn(f"theme={theme}", job)
-                    self.assertIn(f"header-style={style}", job)
+                    self.assertIn(f"style={style}", job)
                     self.assertIn("examples/theme-preview.typ", job)
 
     def test_failed_late_render_preserves_previous_output(self):
         self.output.mkdir()
-        previous = self.output / "poster-sky.png"
+        previous = self.output / "poster-sky-clean.png"
         previous.write_bytes(b"previous generation")
-        result = self.render(fail="theme-graphite-bar.png")
+        result = self.render(fail="theme-graphite-clean.png")
         self.assertEqual(result.returncode, 9)
         self.assertEqual(list(self.output.iterdir()), [previous])
         self.assertEqual(previous.read_bytes(), b"previous generation")

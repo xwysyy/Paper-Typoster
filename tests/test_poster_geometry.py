@@ -1,4 +1,4 @@
-"""Check physical title/footer slots and open-header spacing in Typst."""
+"""Check title bleed, physical logo/footer slots and heading spacing in Typst."""
 
 import json
 from pathlib import Path
@@ -10,6 +10,22 @@ import unittest
 
 ROOT = Path(__file__).resolve().parents[1]
 READ_PNG = runpy.run_path(str(ROOT / "scripts/compare-png"))["read_png"]
+
+POSTER = """\
+#import "/paper-typoster.typ": *
+#show: paper-typoster.with(
+  paper: (width: 600pt, height: 540pt),
+  font: "Libertinus Serif",
+  heading-font: "Libertinus Serif",
+  title: [Field study],
+  OPTIONS
+)
+#poster-grid(columns: 1, poster-section[Results][Measurements.])
+"""
+QUERY = (
+    "query(selector.or(<paper-typoster-page>, <paper-typoster-title>, "
+    "<paper-typoster-layout>, <paper-typoster-section>)).map(m => m.value)"
+)
 
 RTL_SLOTS = """\
 #import "/paper-typoster.typ": *
@@ -60,6 +76,59 @@ class PosterGeometryTest(unittest.TestCase):
         )
         self.assertEqual(result.returncode, 0, result.stderr)
         return result.stdout
+
+    def test_presets_and_independent_overrides(self):
+        for options, preset, title, header in (
+            ("", "clean", "tinted", "open"),
+            ('style: "classic"', "classic", "plain", "bar"),
+            ('style: "clean", title-style: "plain"', "clean", "plain", "open"),
+            ('style: "classic", title-style: "tinted"', "classic", "tinted", "bar"),
+            ('header-style: "bar"', "clean", "tinted", "bar"),
+            ('style: "classic", header-style: "open"', "classic", "plain", "open"),
+        ):
+            with self.subTest(options=options):
+                source = POSTER.replace("OPTIONS", options)
+                page, band, _, section = json.loads(self.run_typst(source, "eval", "--in", "-", QUERY))
+                self.assertEqual((page["style"], page["title_style"], page["header_style"]),
+                                 (preset, title, header))
+                self.assertEqual((band["title_style"], section["header_style"]), (title, header))
+                self.assertEqual(band["tint_bottom_pt"] is None, title == "plain")
+                self.assertFalse(page["style_overridden"])
+
+    def test_wrapping_can_leave_an_oversized_word_in_the_title(self):
+        for text, overflow in (("An ExtraordinaryUnbreakableWord", True), ("A field study of rainfall", False)):
+            with self.subTest(text=text):
+                source = POSTER.replace("Field study", text).replace("OPTIONS", "")
+                _, title, _, _ = json.loads(self.run_typst(source, "eval", "--in", "-", QUERY))
+                self.assertEqual(title["overflow_x"], overflow)
+
+    def test_tint_bleeds_to_three_edges_without_moving_the_grid(self):
+        for margin in ("auto", "60pt", "(left: 11%, right: 83pt, top: 52pt, bottom: 46pt)"):
+            with self.subTest(margin=margin), tempfile.TemporaryDirectory() as directory:
+                source = POSTER.replace("OPTIONS", f"margin: {margin}")
+                plain = POSTER.replace("OPTIONS", f'margin: {margin}, title-style: "plain"')
+                _, title, grid, _ = json.loads(self.run_typst(source, "eval", "--in", "-", QUERY))
+                _, reference, other_grid, _ = json.loads(self.run_typst(plain, "eval", "--in", "-", QUERY))
+                self.assertEqual(title["height_pt"], reference["height_pt"])
+                self.assertEqual(grid["grid_origin_pt"], other_grid["grid_origin_pt"])
+                bottom = int(title["tint_bottom_pt"])
+                self.assertLess(bottom, title["y_pt"] + title["height_pt"])
+                image = Path(directory) / "tinted.png"
+                self.run_typst(source, "compile", "--ppi", "72", "-", image)
+                width, _, pixels = READ_PNG(image)
+                white = bytes.fromhex("ffffff")
+
+                def rgb(x, y):
+                    offset = 4 * (y * width + x)
+                    return pixels[offset:offset + 3]
+
+                for x in (0, width - 1):
+                    self.assertLess(rgb(x, 0)[0], rgb(x, bottom // 2)[0])
+                    self.assertLess(rgb(x, bottom // 2)[0], rgb(x, bottom - 2)[0])
+                    self.assertNotEqual(rgb(x, bottom - 2), white)
+                    self.assertEqual(rgb(x, bottom + 1), white)
+                self.assertEqual(rgb(0, 0), rgb(width // 2, 0))
+                self.assertEqual(rgb(0, 0), rgb(width - 1, 0))
 
     def test_edge_slots_stay_physical_and_keep_the_text_direction(self):
         for lang, direction in (("ar", "auto"), ("en", "rtl"), ("ar", "ltr")):

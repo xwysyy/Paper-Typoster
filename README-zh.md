@@ -8,9 +8,9 @@ Paper-Typoster 用 Typst 排版学术海报。模板先按候选列宽测量每�
 
 ## 预览
 
-![Sky 主题与实底标题栏的入门海报](https://raw.githubusercontent.com/xwysyy/Paper-Typoster/v0.2.0/thumbnail.png)
+![浅色渐变页眉和开放式章节标题的 sky 配色入门海报](https://raw.githubusercontent.com/xwysyy/Paper-Typoster/v0.2.0/thumbnail.png)
 
-上图为 `template/main.typ` 生成的三列 `a1-landscape` 入门海报（`sky` 主题、实底 `bar` 标题栏）。完整的 48 × 36 英寸会议海报源码见 [示例源码](https://github.com/xwysyy/Paper-Typoster/tree/v0.2.0/examples)。
+上图是 `template/main.typ` 生成的三列 `a1-landscape` 入门海报，使用 `sky` 配色和默认的 `clean` 风格。完整的 48 × 36 英寸会议海报见 [示例源码](https://github.com/xwysyy/Paper-Typoster/tree/v0.2.0/examples)。
 
 ## 快速开始
 
@@ -33,6 +33,7 @@ typst compile main.typ
   authors: [Ada Researcher · Ben Example],
   size: "a1-landscape",
   theme: "forest",
+  style: "clean",
   font: "Libertinus Serif",
   heading-font: "Libertinus Serif",
   code-font: "DejaVu Sans Mono",
@@ -52,7 +53,7 @@ typst compile main.typ
 
 | API | 用途 |
 | --- | --- |
-| `paper-typoster` | 设置纸张、主题、字体、标题区和页脚。 |
+| `paper-typoster` | 设置纸张、配色、风格、字体、标题区和页脚。 |
 | `poster-title` | 生成标题区，可加副标题、会议名、作者、机构和两侧标志。 |
 | `poster-section` | 用 `poster-section[标题][正文]` 编写章节。可单独设置 `header-style` 覆盖全局样式。 |
 | `poster-grid` | 将按阅读顺序传入的章节自动分栏。`columns: 3` 为三列等宽，`columns: (1fr, 1.35fr, 1fr)` 为中间宽列。`top` 和 `bottom` 跨越所有列。 |
@@ -65,19 +66,25 @@ typst compile main.typ
 
 默认尺寸 `48x36` 为 48 × 36 英寸。其他英制预设有 `60x36`、`72x36`、`36x48` 和 `24x36`。ISO 预设包括 `a0`、`a0-landscape`、`a1` 和 `a1-landscape`。用 `paper` 设置自定义尺寸，用 `font`、`heading-font` 和 `code-font` 指定当前环境可用的字体。[预设尺寸与默认字体](https://github.com/xwysyy/Paper-Typoster/blob/v0.2.0/docs/CUSTOMIZATION.md)
 
-## 主题
+## 配色与风格
 
-`theme` 支持 `"sky"`、`"sunset"`、`"forest"`、`"midnight"`、`"violet"` 和 `"graphite"`。默认的 `header-style: "bar"` 将章节标题放在实底色栏中。`header-style: "open"` 将标题放在渐隐横线上方。
+用 `theme` 选配色，用 `style` 选风格。两种风格都可以搭配 `"sky"`、`"sunset"`、`"forest"`、`"midnight"`、`"violet"`、`"graphite"` 或自定义配色。下图用同一套 `sunset` 配色对比两种风格。
 
-![Sunset 主题与开放式标题预览](https://raw.githubusercontent.com/xwysyy/Paper-Typoster/v0.2.0/assets/preview-sunset-open.png)
+| `style: "clean"`（默认） | `style: "classic"` |
+| --- | --- |
+| ![sunset 配色、渐变页眉与开放式章节标题](https://raw.githubusercontent.com/xwysyy/Paper-Typoster/v0.2.0/assets/preview-sunset-clean.png) | ![sunset 配色、素底页眉与实底章节标题栏](https://raw.githubusercontent.com/xwysyy/Paper-Typoster/v0.2.0/assets/preview-sunset-classic.png) |
+| `title-style: "tinted"` 将浅色渐变铺到页面上、左、右三边。 | `title-style: "plain"` 让页眉沿用页面底色。 |
+| `header-style: "open"` 在章节标题下方加渐隐横线。 | `header-style: "bar"` 将浅色章节标题放在实底色栏中。 |
 
-自定义主题通过字典传入，包含以下五个必填颜色。
+两个选项默认为 `auto`，各自沿用 `style` 的设置。如果想让渐变页眉搭配实底章节标题栏，只需设置 `header-style: "bar"`。要保留原来的素底页眉和实底章节标题栏，设置 `style: "classic"` 即可。单独调用 `poster-title` 时也可以设置 `title-style`。
+
+自定义配色通过字典传入，包含以下五个必填颜色。
 
 | 字段 | 用途 |
 | --- | --- |
 | `sea` | 实底标题栏、开放式标题文字、链接、表头和强调色 |
-| `sky` | 渐变横线的过渡色和细分隔线 |
-| `skyll` | 卡片、代码块和表格交替行的底色 |
+| `sky` | 页眉渐变、章节标题下的渐隐横线和细分隔线 |
+| `skyll` | 页眉渐变以及卡片、代码块和表格交替行的底色 |
 | `paper` | 实底标题栏和表头的文字颜色 |
 | `page-fill` | 页面底色 |
 

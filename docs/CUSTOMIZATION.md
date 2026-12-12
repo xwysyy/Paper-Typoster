@@ -2,7 +2,16 @@
 
 Pass poster-specific choices to `paper-typoster`. The template runtime reads the active theme and heading font in the title, sections, and components.
 
-## Themes and section headers
+## Themes and styles
+
+`theme` selects colors. `style` supplies two defaults that can be overridden independently.
+
+| `style` | `title-style` | `header-style` |
+| --- | --- | --- |
+| `"clean"` (default) | `"tinted"`, a pale gradient extending to the top and sides | `"open"`, a dark heading above a fading rule |
+| `"classic"` | `"plain"`, the page background | `"bar"`, light text on a solid bar |
+
+Both options accept `auto` to inherit from the preset. For example, `header-style: "bar"` alone keeps the tinted title. To retain the previous combination of a plain title and solid bars, set `style: "classic"`. A standalone `poster-title([Study Title], title-style: "plain")` overrides the page title style for that band. Use it at the top of the poster and omit the show rule's `title`. An individual section can use `poster-section([Heading], [Body], header-style: "bar")`.
 
 The built-in theme names are `sky`, `sunset`, `forest`, `midnight`, `violet`, and `graphite`. To use a custom palette, pass its dictionary directly in the poster entry.
 
@@ -17,14 +26,15 @@ The built-in theme names are `sky`, `sunset`, `forest`, `midnight`, `violet`, an
 
 #show: paper-typoster.with(
   theme: pine,
-  header-style: "open",
+  style: "classic",
+  title-style: "tinted",
   title: [Monitoring Vegetation Recovery],
 )
 ```
 
-All five entries must be colors. Omitting a required field or setting it to `none` or `auto` causes a compile error that names the field. `header-style: "bar"` uses a solid dark bar with light text. `header-style: "open"` uses a dark heading and a gradient underline. Inside the poster, set an individual section's style with `poster-section([Heading], [Body], header-style: "bar")`.
+All five entries must be colors. Omitting a required field or setting it to `none` or `auto` causes a compile error that names the field.
 
-Use a contrast ratio of at least 4.5:1 for `paper` against `sea` and for `sea` against `page-fill`. Keep `skyll` distinguishable from `page-fill` so the component fills are visible. Add or edit named palettes in `src/themes.typ` when maintaining the package or a fork, then run `scripts/check-theme-contrast` and render both styles. [Custom theme prompt](THEME-GENERATOR.md)
+Use a contrast ratio of at least 4.5:1 for `paper` against `sea` and for `sea` against `page-fill`. For tinted titles, check `sea`, `#14181f`, `#464646`, and `#555555` against the darkest stop of the [title gradient](DESIGN.md#visual-grammar). Keep `skyll` distinguishable from `page-fill` so the component fills are visible. Add or edit named palettes in `src/themes.typ` when maintaining the package or a fork, then run `scripts/check-theme-contrast` and render both styles. [Custom theme prompt](THEME-GENERATOR.md)
 
 ## Fonts and language
 
@@ -61,7 +71,12 @@ The checker can identify explicit base sizes and margins below the defaults. Age
 
 To render and compare the full regression set locally, follow the [visual comparison commands](TESTING.md#visual-comparison).
 
-`render-visuals` enables `visual-ci=true` and defaults to 48 PPI. It renders the two main examples and a compact selection of theme previews covering all six themes and both heading styles. It publishes the set after every compile succeeds. The compact preview can also be compiled on its own with `--input theme=forest --input header-style=open`.
+`render-visuals` enables `visual-ci=true` and defaults to 48 PPI. It renders `poster-sky-clean.png` and `poster-sunset-classic.png`, one compact `clean` preview per palette, and a second `sunset` preview in `classic`. It publishes the nine images after every compile succeeds. This command previews the same combination of a tinted title and solid section bars as the custom palette example.
+
+```bash
+typst compile --root . --input theme=forest --input style=classic \
+  --input title-style=tinted --input header-style=auto examples/theme-preview.typ /tmp/pt-mixed.pdf
+```
 
 Review the `visual-current` artifact before adopting an intentional change. With no run ID, `scripts/adopt-baseline` uses the authenticated GitHub CLI to check the latest `visual-regression` run on the current branch and requires that it be completed and match local `HEAD`. Pass a run ID to adopt the artifact from another run.
 
@@ -71,9 +86,9 @@ scripts/adopt-baseline <run-id>
 scripts/gen-previews
 ```
 
-`gen-previews` copies the compact open-header theme baseline (`theme-sunset-open.png`) to `assets/preview-sunset-open.png`. Review the changed images and confirm the contents before including a baseline update. The root `thumbnail.png` depicts the initialized starter and serves as the main README preview. Regenerate it from the initialized `main.typ` through a local package path when the starter changes.
+`gen-previews` copies `theme-sunset-clean.png` and `theme-sunset-classic.png` from the adopted set to the matching `assets/preview-sunset-*.png` files. Review the baselines and previews together. When the visual set changes, update the filenames and local reference images together before the first CI run, then adopt the reviewed Ubuntu renders and regenerate the previews. The main README image shows the starter. With `TYPST_PACKAGE_PATH` pointing to the staged package tree, regenerate it with `typst compile --root . --ignore-system-fonts --ppi 60 template/main.typ thumbnail.png`.
 
-The `visual-regression` workflow runs on pushes to `main` and on pull requests that affect the build, tests, or rendering. Both jobs pin Typst 0.15.0. `package-shape` stages the allowlist, checks that both READMEs contain the same quick-start code, and compiles the extracted quick start, the starter, and an initialized project. `render` checks the default examples before installing the CI fonts, then runs unit, contrast, layout, API, panic, and visual regression checks. If the `render` job fails after rendering, the workflow uploads `visual-current` and any available `visual-diff` images. [Visual regression workflow](../.github/workflows/visual-regression.yml)
+The `visual-regression` workflow runs on pushes to `main` and on pull requests that affect the build, tests, or rendering. Both jobs pin Typst 0.15.0. `package-shape` stages the allowlist, checks that both READMEs contain the same quick-start code, compiles the extracted quick start, the starter, and an initialized project, and runs the agent checker on the starter. `render` checks the default examples before installing the CI fonts, then runs unit, contrast, layout, API, panic, and visual regression checks. The workflow uploads `visual-current` whenever the render set is available. A failed comparison also uploads `visual-diff` images when available. [Visual regression workflow](../.github/workflows/visual-regression.yml)
 
 ## Universe release staging
 

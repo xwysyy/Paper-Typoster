@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Check both section header styles against the WCAG AA text threshold."""
+"""Check section headings and tinted titles against the WCAG AA text threshold."""
 
 import json
 from pathlib import Path
@@ -12,11 +12,14 @@ MIN_CONTRAST = 4.5
 THEME_COLORS = """
 {
   import "/src/themes.typ": themes
+  import "/src/poster.typ": _title-tint, _title-ink
   themes.pairs().map(((name, colors)) => (
     name,
     colors.sea.to-hex(),
     colors.paper.to-hex(),
     colors.page-fill.to-hex(),
+    _title-tint(colors).to-hex(),
+    _title-ink.pairs().map(((name, ink)) => (name, ink.to-hex())),
   ))
 }
 """
@@ -49,9 +52,15 @@ def main():
         if not themes:
             raise ValueError("no built-in themes")
         ok = True
-        for name, sea, paper, page_fill in themes:
-            for label, colors in (("paper on sea", (paper, sea)), ("sea on page-fill", (sea, page_fill))):
-                ratio = contrast(*colors)
+        for name, sea, paper, page_fill, tint, title_ink in themes:
+            pairs = [
+                ("paper on sea", paper, sea),
+                ("sea on page-fill", sea, page_fill),
+                ("conference (sea) on tint", sea, tint),
+                *((f"{line} on tint", ink, tint) for line, ink in title_ink),
+            ]
+            for label, foreground, background in pairs:
+                ratio = contrast(foreground, background)
                 meets_aa = ratio >= MIN_CONTRAST
                 verdict = "pass" if meets_aa else f"below {MIN_CONTRAST}:1"
                 print(f"{name}: {label} {ratio:.2f}:1 ({verdict})")

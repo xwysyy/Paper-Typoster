@@ -52,6 +52,7 @@ jobs:
           Path(sys.argv[1]).write_bytes(english[0])
           PY
           typst compile --root . --ignore-system-fonts template/main.typ "$RUNNER_TEMP/template.pdf"
+          scripts/poster-check template/main.typ --profile agent
           typst compile --root "$RUNNER_TEMP" --ignore-system-fonts \
             "$RUNNER_TEMP/quick-start.typ" "$RUNNER_TEMP/quick-start.pdf"
           typst init @preview/paper-typoster:0.2.0 "$RUNNER_TEMP/initialized-poster"
@@ -92,7 +93,7 @@ jobs:
 
       - name: Compile API and panic fixtures
         run: |
-          for fixture in custom-theme-direct asymmetric-columns iso-a0 header-open; do
+          for fixture in custom-theme-direct asymmetric-columns iso-a0 header-open style-clean style-classic title-tinted; do
             typst compile --root . "tests/fixtures/$fixture.typ" "$RUNNER_TEMP/$fixture.pdf"
           done
           for fixture in tests/fixtures/panic/*.typ; do
@@ -113,7 +114,7 @@ jobs:
         run: scripts/compare-png tests/visual-baseline "$RUNNER_TEMP/visual-current" --diff-dir "$RUNNER_TEMP/visual-diff"
 
       - name: Upload current renders
-        if: failure()
+        if: always()
         uses: actions/upload-artifact@v4
         with:
           name: visual-current

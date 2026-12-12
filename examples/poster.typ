@@ -23,7 +23,7 @@
   ..example-title,
   ..example-fonts,
   theme: "sky",
-  header-style: "bar",
+  style: "clean",
   size: "48x36",
   left-logo: image("figures/example-university.svg", height: 2.9in),
   right-logo: image("figures/posterconf.svg", height: 2.9in),

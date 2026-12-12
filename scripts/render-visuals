@@ -10,15 +10,15 @@ import tempfile
 
 ROOT = Path(__file__).resolve().parents[1]
 THEME_VARIANTS = (
-    ("sky", "bar"), ("sky", "open"), ("sunset", "open"),
-    ("forest", "bar"), ("midnight", "bar"), ("violet", "bar"), ("graphite", "bar"),
+    ("sky", "clean"), ("sunset", "clean"), ("sunset", "classic"),
+    ("forest", "clean"), ("midnight", "clean"), ("violet", "clean"), ("graphite", "clean"),
 )
 VISUALS = (
-    ("poster-sky.png", "examples/poster.typ", ()),
-    ("poster-sunset.png", "examples/poster-sunset.typ", ()),
+    ("poster-sky-clean.png", "examples/poster.typ", ()),
+    ("poster-sunset-classic.png", "examples/poster-sunset.typ", ()),
     *(
         (f"theme-{theme}-{style}.png", "examples/theme-preview.typ",
-         ("--input", f"theme={theme}", "--input", f"header-style={style}"))
+         ("--input", f"theme={theme}", "--input", f"style={style}"))
         for theme, style in THEME_VARIANTS
     ),
 )

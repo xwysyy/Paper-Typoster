@@ -1,10 +1,17 @@
 #import "../paper-typoster.typ": *
 #import "poster.typ": example-fonts
 
+#let style-input(key) = {
+  let value = sys.inputs.at(key, default: "auto")
+  if value == "auto" { auto } else { value }
+}
+
 #show: paper-typoster.with(
   ..example-fonts,
   theme: sys.inputs.at("theme", default: "sky"),
-  header-style: sys.inputs.at("header-style", default: "bar"),
+  style: sys.inputs.at("style", default: "clean"),
+  title-style: style-input("title-style"),
+  header-style: style-input("header-style"),
   size: "a1-landscape",
   paper: (width: 24in, height: 13.25in),
   title: [Can a Sample Catch a Sensor Drift?],

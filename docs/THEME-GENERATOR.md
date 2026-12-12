@@ -25,9 +25,9 @@ Use the colors as follows.
 - paper is the text color on sea.
 - page-fill is the background behind the poster content.
 
-Use opaque RGB colors. Check the WCAG AA ratio for paper on sea and sea on page-fill. Both must be at least 4.5:1. Use sea, sky, and skyll as a dark-to-light sequence. Keep skyll distinguishable from page-fill, and make sure the light fills and the emphasis colors feel consistent at poster scale.
+Use opaque RGB colors. Check the WCAG AA ratio for paper on sea and sea on page-fill. The tinted title fades from an RGB mix of 60% skyll and 40% sky to skyll. Check sea, #14181f, #464646, and #555555 against the darker stop. All six ratios must be at least 4.5:1. Use sea, sky, and skyll as a dark-to-light sequence. Keep skyll distinguishable from page-fill, and make sure the light fills and the emphasis colors feel consistent at poster scale.
 
-Return the dictionary, both calculated contrast ratios, and one sentence describing how the palette will read in the solid bar and open heading styles.
+Return the dictionary, the six calculated contrast ratios, and one sentence describing how the palette will read in the solid bar and open heading styles.
 ````
 
 Paste the result above the poster's show rule and pass its name as the theme:
@@ -35,9 +35,9 @@ Paste the result above the poster's show rule and pass its name as the theme:
 ```typst
 #show: paper-typoster.with(
   theme: poster-theme,
-  header-style: "open",
+  style: "clean",
   title: [Study Title],
 )
 ```
 
-Inspect the result in both header styles with real body text and figures. If you maintain a fork and want to add the palette as a named theme, register it in `src/themes.typ` and run the contrast check. [Theme settings and contrast](CUSTOMIZATION.md#themes-and-section-headers)
+Inspect the result in both the clean and classic styles with real body text and figures. If you maintain a fork and want to add the palette as a named theme, register it in `src/themes.typ` and run the contrast check. [Theme settings and contrast](CUSTOMIZATION.md#themes-and-styles)

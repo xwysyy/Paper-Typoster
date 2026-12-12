@@ -25,7 +25,11 @@
   a1-landscape: 22pt,
 )
 
-#let _header-style-state = state("paper-typoster-header-style", "bar")
+#let _styles = (
+  clean: (title: "tinted", header: "open"),
+  classic: (title: "plain", header: "bar"),
+)
+#let _style-state = state("paper-typoster-style", _styles.clean)
 #let _page-meta-state = state("paper-typoster-page-meta", none)
 #let _column-state = state("paper-typoster-column", none)
 #let _epsilon = 0.01pt
@@ -49,14 +53,28 @@
   )
 }
 
-#let _check-header-style(style) = {
-  if style not in ("bar", "open") {
-    panic("paper-typoster: header-style must be `bar` or `open`, got " + repr(style))
+#let _resolve-title-style(value, fallback) = {
+  if value == auto { return fallback }
+  if value not in ("plain", "tinted") {
+    panic("paper-typoster: title-style must be auto, `plain` or `tinted`, got " + repr(value))
   }
+  value
 }
+
+#let _resolve-header-style(value, fallback) = {
+  if value == auto { return fallback }
+  if value not in ("bar", "open") {
+    panic("paper-typoster: header-style must be auto, `bar` or `open`, got " + repr(value))
+  }
+  value
+}
+
+#let _title-tint(t) = color.mix((t.skyll, 60%), (t.sky, 40%), space: color.rgb)
+#let _title-ink = (title: rgb("#14181f"), subtitle: luma(70), affiliations: luma(85))
 
 #let poster-title(
   title,
+  title-style: auto,
   subtitle: none,
   authors: none,
   affiliations: none,
@@ -66,30 +84,40 @@
   logo: none,
 ) = layout(size => {
   let t = _theme-state.get()
+  let style = _resolve-title-style(title-style, _style-state.get().title)
   let heading-font = _heading-font-state.get()
   let right-logo = if right-logo != none { right-logo } else { logo }
   let lines = (
     if conference != none {
       (text(font: heading-font, size: 1.05em, weight: "bold", fill: t.sea, conference), 0.45em)
     },
-    (text(font: heading-font, size: 2.8em, weight: "extrabold", fill: rgb("#14181f"), title), 0.75em),
-    if subtitle != none { (text(size: 1.45em, weight: "semibold", fill: luma(70), subtitle), 0.55em) },
+    (text(font: heading-font, size: 2.8em, weight: "extrabold", fill: _title-ink.title, title), 0.75em),
+    if subtitle != none { (text(size: 1.45em, weight: "semibold", fill: _title-ink.subtitle, subtitle), 0.55em) },
     if authors != none { (text(size: 1.75em, weight: "regular", authors), 0.45em) },
-    if affiliations != none { (text(size: 1.45em, fill: luma(85), affiliations), 0pt) },
-  ).filter(line => line != none)
-  let title-block = {
-    set par(justify: false, leading: 0.35em)
-    align(center, stack(..lines.enumerate().map(((i, (line, gap))) => {
-      (block(spacing: 0pt, line),) + if i < lines.len() - 1 { (gap,) } else { () }
-    }).flatten()))
-  }
+    if affiliations != none { (text(size: 1.45em, fill: _title-ink.affiliations, affiliations), 0pt) },
+  ).filter(line => line != none).map(((line, gap)) => {
+    // Justification changes automatic hyphenation. Measure the same paragraph
+    // that will be placed in the centered stack.
+    let row = block(spacing: 0pt, {
+      set par(justify: false, leading: 0.35em)
+      line
+    })
+    (row, gap)
+  })
+  let title-block = align(center, stack(..lines.enumerate().map(((i, (line, gap))) => {
+    (line,) + if i < lines.len() - 1 { (gap,) } else { () }
+  }).flatten()))
 
   let logos = (left-logo, right-logo).filter(item => item != none)
   let logo-gutter = 1.4em.to-absolute()
   let logo-width = logos.map(item => measure(item).width).sum(default: 0pt)
   let title-width = size.width - logo-width - logo-gutter * logos.len()
+  // Typst caps a ragged paragraph's measured width at the constraint.
+  // Probe just past the slot to distinguish exact fits from an overlong
+  // word, even when the rest of the paragraph wraps to another line.
+  let limit = title-width + _epsilon
   let overflow = title-width <= 0pt or lines.any(((line, _)) =>
-    _overflows-x(line, measure(line, width: title-width), title-width)
+    measure(line).width > limit and measure(line, width: limit).width >= limit
   )
   let content = if logos.len() == 0 {
     title-block
@@ -109,15 +137,20 @@
     )
   }
 
-  let band = block(width: 100%, spacing: 0pt, breakable: false,
-    inset: (top: 0.5em, bottom: 1.2em), content)
-  let height = measure(band, width: size.width).height
+  let band = block.with(width: 100%, spacing: 0pt, breakable: false,
+    inset: (top: 0.5em, bottom: 1.2em))
+  let height = measure(band(content), width: size.width).height
   block(width: 100%, spacing: 0pt, breakable: false, {
     context {
       let pos = here().position()
       let page-height = page.height
+      // Paint beyond the measured box, leaving half the bottom inset clear.
+      let gap = 0.6em.to-absolute()
+      let tinted = style == "tinted"
       [#metadata((
         schema: "paper-typoster-title/v2",
+        title_style: style,
+        tint_bottom_pt: if tinted { _pt(pos.y + height - gap) },
         page: pos.page,
         x_pt: _pt(pos.x),
         y_pt: _pt(pos.y),
@@ -127,8 +160,16 @@
         height_ratio: if page-height == auto { none } else { height / page-height },
         overflow_x: overflow,
       )) <paper-typoster-title>]
+      if tinted {
+        band(
+          fill: gradient.linear(_title-tint(t), t.skyll, angle: 90deg, space: color.rgb),
+          outset: (top: pos.y, left: pos.x, right: page.width - pos.x - size.width, bottom: -gap),
+          content,
+        )
+      } else {
+        band(content)
+      }
     }
-    band
   })
 })
 
@@ -142,13 +183,12 @@
 }
 
 #let poster-section(title, body, header-style: auto) = {
-  if header-style != auto { _check-header-style(header-style) }
   if body == none or body == [] { panic("poster-section: body must not be empty") }
 
   layout(size => {
     let t = _theme-state.get()
     let heading-font = _heading-font-state.get()
-    let style = if header-style == auto { _header-style-state.get() } else { header-style }
+    let style = _resolve-header-style(header-style, _style-state.get().header)
     let header = {
       set par(justify: false, leading: 0.35em)
       if style == "bar" {
@@ -462,7 +502,9 @@
   footer-right: none,
   footer: none,
   theme: "sky",
-  header-style: "bar",
+  style: "clean",
+  title-style: auto,
+  header-style: auto,
   size: "48x36",
   paper: auto,
   margin: auto,
@@ -473,7 +515,12 @@
   lang: "en",
 ) = {
   let t = _resolve-theme(theme)
-  _check-header-style(header-style)
+  if style not in _styles.keys() {
+    panic("paper-typoster: style must be `clean` or `classic`, got " + repr(style))
+  }
+  let preset = _styles.at(style)
+  let title-style = _resolve-title-style(title-style, preset.title)
+  let header-style = _resolve-header-style(header-style, preset.header)
   if size not in paper-typoster-sizes.keys() {
     panic("paper-typoster: unknown size " + repr(size)
       + "; available sizes: " + paper-typoster-sizes.keys().join(", "))
@@ -511,7 +558,7 @@
   show: paper-typoster-elements.with(t-sea: t.sea, t-sky: t.sky, t-skyll: t.skyll, t-paper: t.paper, code-font: code-font)
 
   _theme-state.update(t)
-  _header-style-state.update(header-style)
+  _style-state.update((title: title-style, header: header-style))
   _heading-font-state.update(heading-font)
   // Measure the actual page region to include relative, asymmetric and auto margins.
   block(spacing: 0pt, align(start, layout(region => {
@@ -535,6 +582,8 @@
       margin_pt: (left: margin-pt(left), right: margin-pt(right), top: margin-pt(top), bottom: margin-pt(bottom)),
       base_size_pt: _pt(text.size),
       default_base_size_pt: _pt(default-base-size),
+      style: style,
+      title_style: title-style,
       header_style: header-style,
       page_fill_hex: t.page-fill.to-hex(),
       skyll_hex: t.skyll.to-hex(),
