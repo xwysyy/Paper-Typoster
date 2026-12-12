@@ -1,94 +1,40 @@
-// Theme color palettes, shared theme state, and inline highlight macros.
+// Palette order is shared by all presets and the custom theme validator.
+#let _palette(sea, sky, skyll, paper, page-fill: white) = (
+  sea: rgb(sea), sky: rgb(sky), skyll: rgb(skyll),
+  paper: rgb(paper), page-fill: page-fill,
+)
 
 #let themes = (
-  sky: (
-    sea: rgb("#3b60a0"),
-    sky: rgb("#bdd0f1"),
-    skyll: rgb("#f4f9ff"),
-    paper: rgb("#f5f6f8"),
-    page-fill: white,
-  ),
-  sunset: (
-    sea: rgb("#970014"),
-    sky: rgb("#D8A6A2"),
-    skyll: rgb("#FFF8F6"),
-    paper: rgb("#f5f6f8"),
-    page-fill: rgb("#fffefd"),
-  ),
-  forest: (
-    sea: rgb("#1f5d45"),
-    sky: rgb("#a8d5ba"),
-    skyll: rgb("#f5fbf7"),
-    paper: rgb("#f7faf8"),
-    page-fill: white,
-  ),
-  midnight: (
-    sea: rgb("#1f2a44"),
-    sky: rgb("#8fa8d8"),
-    skyll: rgb("#f7faff"),
-    paper: rgb("#f7f8fb"),
-    page-fill: white,
-  ),
-  violet: (
-    sea: rgb("#5a3e85"),
-    sky: rgb("#c7b7e8"),
-    skyll: rgb("#faf7ff"),
-    paper: rgb("#f8f6fb"),
-    page-fill: white,
-  ),
-  graphite: (
-    sea: rgb("#31343a"),
-    sky: rgb("#b9c0c9"),
-    skyll: rgb("#f8f9fa"),
-    paper: rgb("#f7f7f5"),
-    page-fill: white,
-  ),
+  sky: _palette("#3b60a0", "#bdd0f1", "#f4f9ff", "#f5f6f8"),
+  sunset: _palette("#970014", "#D8A6A2", "#FFF8F6", "#f5f6f8", page-fill: rgb("#fffefd")),
+  forest: _palette("#1f5d45", "#a8d5ba", "#f5fbf7", "#f7faf8"),
+  midnight: _palette("#1f2a44", "#8fa8d8", "#f7faff", "#f7f8fb"),
+  violet: _palette("#5a3e85", "#c7b7e8", "#faf7ff", "#f8f6fb"),
+  graphite: _palette("#31343a", "#b9c0c9", "#f8f9fa", "#f7f7f5"),
 )
-
-#let _theme-required-fields = (
-  "sea",
-  "sky",
-  "skyll",
-  "paper",
-  "page-fill",
-)
+#let (sea, sky, skyll, paper, ..) = themes.sky
+#let _theme-state = state("paper-typoster-theme", themes.sky)
 
 #let _resolve-theme(theme) = {
   if type(theme) == str {
-    if theme not in themes {
-      panic("unknown Paper-Typoster theme " + repr(theme) + "; choose from " + themes.keys().join(", "))
-    }
-    themes.at(theme)
-  } else if type(theme) == dictionary {
-    for field in _theme-required-fields {
-      if field not in theme {
-        panic("Paper-Typoster theme dictionary is missing field `" + field + "`")
-      }
-      if type(theme.at(field)) != color {
-        panic("Paper-Typoster theme field `" + field + "` requires a color")
-      }
-    }
-    theme
-  } else {
+    if theme in themes { return themes.at(theme) }
+    panic("unknown Paper-Typoster theme " + repr(theme) + "; choose from " + themes.keys().join(", "))
+  }
+  if type(theme) != dictionary {
     panic("Paper-Typoster theme must be a string name or a dictionary")
   }
+  for field in themes.sky.keys() {
+    if field not in theme {
+      panic("Paper-Typoster theme dictionary is missing field `" + field + "`")
+    }
+    if type(theme.at(field)) != color {
+      panic("Paper-Typoster theme field `" + field + "` requires a color")
+    }
+  }
+  theme
 }
 
-// Default theme colors (sky)
-#let sea = themes.sky.sea
-#let sky = themes.sky.sky
-#let skyll = themes.sky.skyll
-#let paper = themes.sky.paper
-
-// Theme state for dynamic components
-#let _theme-state = state("paper-typoster-theme", themes.sky)
-
-// Bold recipe shared by `strong` and the colored bold macros: 1.1em + true
-// bold weight, no stroke (stroking fills the CJK glyph counters and looks
-// muddy). 0.03em tracking opens the run internally; 0.05em hair spacing on
-// both sides keeps it off the neighbors (non-weak: weak spacing would swallow
-// adjacent Latin word spaces); the 0.035em baseline drop re-centers the
-// enlarged CJK glyphs optically.
+// Keep CJK counters clear with true bold. Non-weak gaps preserve adjacent Latin word spaces.
 #let _bold-run(body, fill: none) = {
   set text(fill: fill) if fill != none
   h(0.05em)

@@ -87,7 +87,7 @@ scripts/adopt-baseline <run-id>
 
 Both READMEs link directly to `tests/visual-baseline/theme-sunset-clean.png` and `theme-sunset-classic.png` at an immutable Git ref. After committing reviewed CI images, update both sets of links to that commit or the matching release tag. The main README image shows the starter. With `TYPST_PACKAGE_PATH` pointing to the staged package tree, regenerate it with `typst compile --root . --ignore-system-fonts --ppi 60 template/main.typ thumbnail.png`.
 
-The `visual-regression` workflow runs on pushes to `main` and on pull requests that affect the build, tests, or rendering. Both jobs pin Typst 0.15.0. `package-shape` stages the allowlist, compiles the extracted quick start, the starter, and an initialized project, and runs the agent checker on the starter. `render` checks the default examples before installing the CI fonts, then checks the bilingual quick start, unit tests, contrast, layout, API fixtures and visual baselines. The workflow uploads `visual-current` whenever the render set is available. A failed comparison also uploads `visual-diff` images when available. [Visual regression workflow](../.github/workflows/visual-regression.yml)
+The [visual regression workflow](../.github/workflows/visual-regression.yml) runs with Typst 0.15.0 on pushes to `main` and pull requests that affect the build. It checks the staged package, bilingual quick start, starter, initialized project, and examples. After installing the reference fonts it checks layout, contrast, and all nine images. Download `visual-current` for the rendered images and `visual-diff` for pixel differences on failure.
 
 ## Universe release staging
 

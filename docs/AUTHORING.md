@@ -77,6 +77,8 @@ Move the resulting PDF to the poster's figures directory. Both 48 × 36 in examp
 
 Run the source repository's checker on the authored document. Pass the poster project's root if imports or assets need it. Supply the same `--input` values as the intended compile.
 
+The agent profile needs [Pillow for the pixel checks](TESTING.md).
+
 ```bash
 scripts/poster-check my-poster/main.typ --root my-poster --profile agent --format json
 ```

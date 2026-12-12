@@ -1,82 +1,56 @@
 #!/usr/bin/env python3
-"""Render the single-page visual regression set with the CI font choices."""
-
+"""Render the complete poster and theme regression set."""
 import argparse
 from concurrent.futures import ThreadPoolExecutor
 from contextlib import contextmanager
 from pathlib import Path
-import runpy
 import shutil
 import subprocess
 import sys
 import tempfile
-
+from PIL import Image
 
 ROOT = Path(__file__).resolve().parents[1]
-png_scanlines = runpy.run_path(str(ROOT / "scripts" / "compare-png"))["png_scanlines"]
 VISUALS = {
     "poster-sky-clean.png": ("examples/poster.typ",),
     "poster-sunset-classic.png": ("examples/poster-sunset.typ",),
     **{f"theme-{theme}-{style}.png": ("--input", f"theme={theme}", "--input", f"style={style}",
                                      "examples/theme-preview.typ")
-       for theme, style in (
-           ("sky", "clean"), ("sunset", "clean"), ("sunset", "classic"),
-           ("forest", "clean"), ("midnight", "clean"), ("violet", "clean"), ("graphite", "clean"),
-       )},
+       for theme in ("sky", "sunset", "forest", "midnight", "violet", "graphite")
+       for style in (("clean", "classic") if theme == "sunset" else ("clean",))},
 }
-
-
-def render_set(staged, ppi, jobs=1):
-    def render(name):
-        print(f"Rendering {name} at {ppi} ppi", flush=True)
-        subprocess.run(
-            ["typst", "compile", "--root", ROOT, "--input", "visual-ci=true",
-             "--format", "png", "--ppi", str(ppi), *VISUALS[name], staged / name],
-            cwd=ROOT, check=True,
-        )
-
-    if jobs == 1:
-        for name in VISUALS:
-            render(name)
-    else:
-        # Join every compiler before publishing or removing the staged directory.
-        with ThreadPoolExecutor(max_workers=min(jobs, len(VISUALS))) as pool:
-            list(pool.map(render, VISUALS))
-
-
-def validate(staged):
-    actual = {path.name for path in staged.iterdir()}
-    if actual != VISUALS.keys():
-        missing = ", ".join(sorted(VISUALS.keys() - actual)) or "none"
-        extra = ", ".join(sorted(actual - VISUALS.keys())) or "none"
-        raise ValueError(f"incomplete visual set (missing {missing}, unexpected {extra})")
-    for name in VISUALS:
-        path = staged / name
-        if path.is_symlink() or not path.is_file():
-            raise ValueError(f"visual output is not a regular file: {path.name}")
-        png_scanlines(path)
 
 
 @contextmanager
 def publish(output):
-    """Stage renders and CI downloads with the same file-set and rollback policy."""
+    """Validate the full batch before swapping directories, for both CI and local renders."""
     output.parent.mkdir(parents=True, exist_ok=True)
-    with tempfile.TemporaryDirectory(prefix=f".{output.name}.render-", dir=output.parent) as tmp:
+    with tempfile.TemporaryDirectory(dir=output.parent) as tmp:
         staged = Path(tmp) / "current"
         staged.mkdir()
         yield staged
-        validate(staged)
+        if {p.name for p in staged.iterdir()} != VISUALS.keys():
+            raise ValueError("incomplete or unexpected visual set")
         if output.is_symlink() or (output.exists() and not output.is_dir()):
-            raise ValueError(f"output is not a regular directory: {output}")
+            raise ValueError(f"not a regular directory: {output}")
+        for folder in (staged, output):
+            if not folder.exists():
+                continue
+            for path in folder.iterdir():
+                if path.name not in VISUALS or path.is_symlink() or not path.is_file():
+                    raise ValueError(f"file outside the visual set: {path}")
+        # Pillow verifies chunk checksums but accepts a truncated IEND.
+        for path in staged.iterdir():
+            if not path.read_bytes().endswith(bytes.fromhex("00000000 49454e44 ae426082")):
+                raise ValueError(f"incomplete PNG: {path}")
+            with Image.open(path, formats=["PNG"]) as image:
+                image.verify()
+            with Image.open(path, formats=["PNG"]) as image:
+                image.load()
         if not output.exists():
             staged.rename(output)
             return
-        for path in output.iterdir():
-            if path.name not in VISUALS or path.is_symlink() or not path.is_file():
-                raise ValueError(f"output directory contains a file outside the visual set: {path.name}")
-
-        # Keep the backup outside temporary cleanup if restoring it also fails.
-        previous = Path(tmp + ".previous")
+        previous = Path(tmp + ".previous")  # Survives even a failed rollback.
         output.rename(previous)
         try:
             staged.rename(output)
@@ -90,26 +64,26 @@ def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("output", type=Path)
     parser.add_argument("--ppi", type=int, default=48)
-    parser.add_argument("--jobs", type=int, default=1, metavar="N",
-                        help="maximum concurrent Typst processes (default: 1)")
+    parser.add_argument("--jobs", type=int, default=1)
     args = parser.parse_args(argv)
-    if args.ppi < 1:
-        parser.error("--ppi must be positive")
-    if args.jobs < 1:
-        parser.error("--jobs must be positive")
+    if min(args.jobs, args.ppi) < 1:
+        parser.error("--jobs and --ppi must be positive")
+
+    def render(name):
+        subprocess.run(["typst", "compile", "--root", ROOT, "--input", "visual-ci=true",
+                        "--format", "png", "--ppi", str(args.ppi), *VISUALS[name], staged / name],
+                       cwd=ROOT, check=True)
 
     try:
-        output = args.output.expanduser().absolute()
-        with publish(output) as staged:
-            render_set(staged, args.ppi, args.jobs)
+        with publish(args.output.expanduser().absolute()) as staged, ThreadPoolExecutor(args.jobs) as pool:
+            list(pool.map(render, VISUALS))
     except subprocess.CalledProcessError as exc:
         return exc.returncode
-    except (OSError, ValueError) as exc:
+    except (OSError, SyntaxError, ValueError, Image.DecompressionBombError) as exc:
         print(f"render-visuals: {exc}", file=sys.stderr)
         return 1
-    print(f"Published {len(VISUALS)} PNGs to {output}.")
     return 0
 
 
 if __name__ == "__main__":
-    raise SystemExit(main())
+    sys.exit(main())

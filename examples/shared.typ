@@ -1,56 +1,29 @@
 #import "../paper-typoster.typ": *
 
-#let visual-ci = sys.inputs.at("visual-ci", default: "false") == "true"
-#let example-fonts = if visual-ci {
-  (
-    font: ("Liberation Serif", "Noto Serif CJK SC"),
-    heading-font: ("Libertinus Sans", "Noto Sans CJK SC"),
-    code-font: ("DejaVu Sans Mono", "Noto Sans Mono CJK SC"),
+#let example-fonts = if sys.inputs.at("visual-ci", default: "false") == "true" {(
+  font: ("Liberation Serif", "Noto Serif CJK SC"),
+  heading-font: ("Libertinus Sans", "Noto Sans CJK SC"),
+  code-font: ("DejaVu Sans Mono", "Noto Sans Mono CJK SC"),
+)} else { (:) }
+
+#let height-chart(palette) = {
+  let bars(values, fill) = align(bottom, grid(
+    columns: (1fr,) * 3, column-gutter: 0.55em,
+    ..values.map(value => align(bottom, [
+      #align(center, text(fill: palette.sea, weight: "bold", [#value%]))
+      #block(width: 100%, height: value * 0.063em, fill: fill)
+    ])),
+  ))
+  let chart = grid(
+    columns: (1fr, 1fr), column-gutter: 1.4em, row-gutter: 0.5em,
+    bars((94, 59, 48), palette.sky), bars((72, 67, 62), palette.sea),
+    align(center, [Equal count]), align(center, [Measured]),
   )
-} else {
-  (:)
+  figure(
+    block(width: 100%, inset: 1em, radius: 0.4em, fill: palette.skyll, chart),
+    caption: [Column fill on one mixed-media draft. Bars follow reading order within each method.],
+  )
 }
-
-#let example-title = (
-  title: [Balancing Research Posters by Measuring What Fits],
-  subtitle: [An order-preserving layout study on synthetic conference posters],
-  authors: [Ada Researcher · Ben Template · Chao Layout · Dana Typesetter],
-  affiliations: [Open Example Lab · Department of Reproducible Documents],
-  conference: [Poster Systems Workshop 2026],
-)
-
-#let height-chart(palette) = figure(
-  block(
-    width: 100%,
-    inset: 1em,
-    radius: 0.4em,
-    fill: palette.skyll,
-    {
-      let methods = (
-        ([Equal count], (94, 59, 48), palette.sky),
-        ([Measured], (72, 67, 62), palette.sea),
-      )
-      let heights = methods.map(((_, values, fill)) => {
-        align(bottom, grid(
-          columns: (1fr,) * 3,
-          column-gutter: 0.55em,
-          ..values.map(value => align(bottom, [
-            #align(center, text(fill: palette.sea, weight: "bold", [#value%]))
-            #block(width: 100%, height: value * 0.063em, fill: fill)
-          ])),
-        ))
-      })
-      grid(
-        columns: (1fr, 1fr),
-        column-gutter: 1.4em,
-        row-gutter: 0.5em,
-        ..heights,
-        ..methods.map(((label, _, _)) => align(center, label)),
-      )
-    },
-  ),
-  caption: [Column fill on one mixed-media draft. Bars follow reading order within each method.],
-)
 
 #let example-grid(palette) = poster-grid(
   columns: 3,
@@ -90,13 +63,9 @@
 
     #figure(
       grid(
-        columns: (1fr, 1fr, 1fr),
-        column-gutter: 0.5em,
+        columns: (1fr,) * 3, column-gutter: 0.5em,
         ..([A · B], [C], [D · E · F]).map(group => block(
-          width: 100%,
-          fill: palette.skyll,
-          inset: 0.55em,
-          radius: 0.3em,
+          width: 100%, fill: palette.skyll, inset: 0.55em, radius: 0.3em,
           align(center, text(fill: palette.sea, weight: "bold", group)),
         )),
       ),
@@ -224,3 +193,17 @@
     A study with authors can also test whether height feedback reduces revision time and whether readers find the resulting sequence easier to scan.
   ],
 )
+
+#let example-poster(theme, style, suffix: "") = {
+  let logo(name) = image("figures/" + name + suffix + ".svg", height: 2.9in)
+  show: paper-typoster.with(
+    ..example-fonts, theme: theme, style: style,
+    left-logo: logo("example-university"), right-logo: logo("posterconf"),
+    title: [Balancing Research Posters by Measuring What Fits],
+    subtitle: [An order-preserving layout study on synthetic conference posters],
+    authors: [Ada Researcher · Ben Template · Chao Layout · Dana Typesetter],
+    affiliations: [Open Example Lab · Department of Reproducible Documents],
+    conference: [Poster Systems Workshop 2026],
+  )
+  example-grid(themes.at(theme))
+}

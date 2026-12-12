@@ -1,14 +1,3 @@
-#import "../paper-typoster.typ": *
-#import "shared.typ": example-fonts, example-title, example-grid
+#import "shared.typ": example-poster
 
-#show: paper-typoster.with(
-  ..example-title,
-  ..example-fonts,
-  theme: "sunset",
-  style: "classic",
-  size: "48x36",
-  left-logo: image("figures/example-university-sunset.svg", height: 2.9in),
-  right-logo: image("figures/posterconf-sunset.svg", height: 2.9in),
-)
-
-#example-grid(themes.sunset)
+#example-poster("sunset", "classic", suffix: "-sunset")

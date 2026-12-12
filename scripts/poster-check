@@ -2,266 +2,149 @@
 """Check a poster's Typst telemetry and, optionally, its rendered pixels."""
 
 import argparse
-from collections import Counter
 from concurrent.futures import ThreadPoolExecutor
-from functools import cache
+from contextlib import nullcontext
+from functools import lru_cache, reduce
+from itertools import islice, pairwise
 import json
-import math
+from math import ceil, floor, inf
 from pathlib import Path
 import runpy
+from statistics import mode
 import subprocess
 import sys
-import tempfile
+from tempfile import TemporaryDirectory
 from types import SimpleNamespace
 
-SCRIPTS = Path(__file__).resolve().parent
-REPO = SCRIPTS.parent
-check = SimpleNamespace(**runpy.run_path(str(SCRIPTS / "poster-check.py")))
-read_png = runpy.run_path(str(SCRIPTS / "compare-png"))["read_png"]
-
-# Ignore faint antialiasing. Allow typographic overhang and centered strokes
-# around measured bounds (the body font sets the physical tolerance).
-COLOR_TOLERANCE = 16
-META_QUERY = (
-    "query(selector.or(<paper-typoster-page>, <paper-typoster-title>, "
-    "<paper-typoster-layout>, <paper-typoster-section>, <paper-typoster-card-overflow>)).map(m => m.value)"
-)
+REPO = Path(__file__).resolve().parents[1]
+check = SimpleNamespace(**runpy.run_path(str(REPO / "scripts/poster-check.py")))
+LABELS = ", ".join(f"<paper-typoster-{kind}>" for kind in check.SCHEMAS.values())
+META_QUERY = f"query(selector.or({LABELS})).map(m => m.value)"
+TOLERANCE = 16
 
 
-def run_typst(args):
-    process = subprocess.run(["typst", *args], capture_output=True, text=True)
-    if process.returncode != 0:
-        raise RuntimeError(f"typst {args[0]} failed:\n{process.stderr.strip()}")
-    return process
+def body_ink(image, background, tint, threshold):
+    """Ignore the entire antialiased blend from page fill to composited card tint."""
+    delta = [round((fg - bg) * tint[3] / 255) for fg, bg in zip(tint[:3], background)]
 
-
-def background_color(width, height, rgba):
-    """Use the most common color along the page border."""
-    border = [(x, y) for y in (0, height - 1) for x in range(0, width, max(1, width // 64))]
-    border += [(x, y) for x in (0, width - 1) for y in range(0, height, max(1, height // 64))]
-    offsets = (4 * (y * width + x) for x, y in border)
-    return Counter(rgba[offset:offset + 4] for offset in offsets).most_common(1)[0][0]
-
-
-def rgba_color(value):
-    color = bytes.fromhex(value[1:])
-    return color + b"\xff" if len(color) == 3 else color
-
-
-def color_tables(color):
-    return tuple(bytes(abs(value - channel) > COLOR_TOLERANCE for value in range(256)) for channel in color)
-
-
-def different_color(row, tables):
-    # Each byte in the integer holds one pixel's bit. A difference in
-    # any channel counts as ink, including alpha when supplied.
-    mask = 0
-    for channel, table in enumerate(tables):
-        mask |= int.from_bytes(row[channel::4].translate(table), "little")
-    return mask
-
-
-def column_mask(left, right):
-    """Select the bytes for the half-open pixel interval [left, right)."""
-    return (1 << (8 * right)) - (1 << (8 * left)) if left < right else 0
-
-
-def row_mask(rectangles, y):
-    mask = 0
-    for left, top, right, bottom in rectangles:
-        if top <= y < bottom:
-            mask |= column_mask(left, right)
-    return mask
-
-
-def card_colors(background, tint):
-    """Return the composited tint and a predicate for its antialiased edges."""
-    background = background[:3]
-    tint = bytes(round((fg * tint[3] + bg * (255 - tint[3])) / 255)
-                 for fg, bg in zip(tint, background))
-    deltas = tuple(fg - bg for fg, bg in zip(tint, background))
-
-    @cache
-    def is_card_color(pixel):
-        # Each channel bounds the possible blend fraction. Their intersection
-        # tests distance to the segment with the same per-channel tolerance.
-        lower, upper = 0.0, 1.0
-        for value, bg, delta in zip(pixel, background, deltas):
+    @lru_cache(maxsize=1024)
+    def visible(pixel):
+        low, high = 0, 1
+        for value, bg, step in zip(pixel, background, delta):
             diff = value - bg
-            if delta == 0:
-                if abs(diff) > COLOR_TOLERANCE:
-                    return False
-                continue
-            a = (diff - COLOR_TOLERANCE) / delta
-            b = (diff + COLOR_TOLERANCE) / delta
-            lower = max(lower, min(a, b))
-            upper = min(upper, max(a, b))
-            if lower > upper:
-                return False
-        return True
+            if step:
+                a, b = sorted(((diff - TOLERANCE) / step, (diff + TOLERANCE) / step))
+                low, high = max(low, a), min(high, b)
+            elif abs(diff) > TOLERANCE:
+                return True
+        return low > high
 
-    return tint, is_card_color
-
-
-def page_regions(records, manifest, width, height, scale):
-    page = manifest["page"]
-    page_width = manifest["page_width_pt"]
-    page_height = manifest["page_height_pt"]
-    margins = manifest["margin_pt"]
-    base_size = manifest["base_size_pt"]
-    pad_x = max(2, math.ceil(0.2 * base_size * scale))
-    pad_y = max(3, math.ceil(0.4 * base_size * scale))
-    padding = (pad_x, pad_y)
-
-    def rect(x, y, w, h, padding=(0, 0)):
-        px, py = padding
-        left = max(0, min(width, math.floor(x * scale) - px))
-        top = max(0, min(height, math.floor(y * scale) - py))
-        right = max(left, min(width, math.ceil((x + w) * scale) + px))
-        bottom = max(top, min(height, math.ceil((y + h) * scale) + py))
-        return left, top, right, bottom
-
-    standalone = [section for section in records["section"] if section["column"] is None]
-    coverage = [
-        rect(item["x_pt"], item["y_pt"], item["width_pt"], item["height_pt"], padding)
-        for item in records["title"] + standalone if item["page"] == page
-    ]
-    gutters = []
-    for layout in records["layout"]:
-        columns = sorted(layout["columns"], key=lambda col: col["x_pt"])
-        left = columns[0]["x_pt"]
-        right = columns[-1]["x_pt"] + columns[-1]["width_pt"]
-        for band in ("top", "bottom"):
-            if layout[f"{band}_band_page"] == page:
-                coverage.append(rect(left, layout[f"{band}_band_y_pt"], right - left,
-                                     layout[f"{band}_band_height_pt"], padding))
-        if layout["page"] == page:
-            column_boxes = [
-                list(rect(col["x_pt"], col["y_pt"], col["width_pt"], col["rendered_height_pt"], padding))
-                for col in columns
-            ]
-            y = layout["grid_origin_pt"]["y"]
-            max_height = max(col["rendered_height_pt"] for col in columns)
-            _, top, _, bottom = rect(0, y, 0, max_height)
-            for i, (earlier, later) in enumerate(zip(columns, columns[1:])):
-                earlier_right = math.ceil((earlier["x_pt"] + earlier["width_pt"]) * scale)
-                later_left = math.floor(later["x_pt"] * scale)
-                gutter_pad = min(pad_x, max(0, (later_left - earlier_right) // 4))
-                start, end = max(0, earlier_right + gutter_pad), min(width, later_left - gutter_pad)
-                if end > start and bottom > top:
-                    gutters.append((start, top, end, bottom))
-                    column_boxes[i][2] = min(column_boxes[i][2], start)
-                    column_boxes[i + 1][0] = max(column_boxes[i + 1][0], end)
-            coverage.extend(box for col, box in zip(columns, column_boxes) if col["rendered_height_pt"] > 0)
-
-    body_bottom = page_height - margins["bottom"]
-    left, top, right, bottom = rect(
-        margins["left"], margins["top"],
-        page_width - margins["left"] - margins["right"], body_bottom - margins["top"],
-        (pad_x, pad_x),
-    )
-    # Only a painted title claims the margins. A preset alone may have no
-    # title, or a standalone poster-title may override the page's style.
-    tint_bottom = max((math.ceil(title["tint_bottom_pt"] * scale) for title in records["title"]
-                       if title["page"] == page and title["title_style"] == "tinted"), default=0)
-    if tint_bottom:
-        coverage.append((0, 0, width, tint_bottom))
-    edges = [(0, tint_bottom, left, height), (right, tint_bottom, width, height),
-             (0, tint_bottom, width, top)]
-    if manifest["has_footer"]:
-        coverage.append((left, max(0, math.floor(body_bottom * scale) - pad_y), right, height))
-    else:
-        edges.append((0, bottom, width, height))
-
-    bodies = [
-        (section["title"], rect(section["x_pt"], section["body_y_pt"],
-                                section["width_pt"], section["body_height_pt"]))
-        for section in records["section"] if section["page"] == page and section["body_height_pt"] > 0.01
-    ]
-    return coverage, edges, gutters, bodies
+    # Count flat fills once. For photos, stop scanning after enough visible ink.
+    pixels = image.load()
+    colors = image.getcolors(1024) or ((1, pixels[x, y]) for y in range(image.height) for x in range(image.width))
+    return sum(islice((n for n, pixel in colors if visible(pixel)), threshold))
 
 
 def check_page_pixels(report, records, manifest, image_path, scale):
-    width, height, rgba = read_png(image_path)
-    page = manifest["page"]
-    expected = (manifest["page_width_pt"] * scale, manifest["page_height_pt"] * scale)
-    if abs(width - expected[0]) > 1 or abs(height - expected[1]) > 1:
-        check.add_diagnostic(report, "render_telemetry_mismatch", "Rendered page dimensions disagree with telemetry.",
-                             page=page, details={"raster_px": [width, height], "expected_px": list(expected)})
-        return
+    from PIL import Image, ImageChops, ImageColor
 
-    fill = manifest["page_fill_hex"]
-    background = rgba_color(fill) if fill is not None else background_color(width, height, rgba)
-    background_tables = color_tables(background)
-    tint = manifest["skyll_hex"]
-    tint_rgb, is_card_color = card_colors(background, rgba_color(tint) if tint is not None else background)
-    tint_tables = color_tables(tint_rgb)
-    coverage, edges, gutters, bodies = page_regions(records, manifest, width, height, scale)
-    # Coverage changes only at a rectangle boundary. Reuse the union
-    # masks between boundaries, even when a boundary row itself is blank.
-    boundaries = {0} | {y for _, top, _, bottom in coverage + edges + gutters for y in (top, bottom)}
-    edge_rows = [0] * height
-    gutter_ink = stray_ink = 0
-    body_ink = [0] * len(bodies)
-    body_areas = [(hi - lo) * (bottom - top) for _, (lo, top, hi, bottom) in bodies]
-    body_thresholds = [max(2, math.ceil(5 * scale**2), math.ceil(0.00015 * area)) for area in body_areas]
-    stride = width * 4
-    blank = background * width
-    for y in range(height):
-        if y in boundaries:
-            edge_mask = row_mask(edges, y)
-            gutter_mask = row_mask(gutters, y)
-            # Margin and gutter findings already have their own severity.
-            stray_mask = ~(row_mask(coverage, y) | edge_mask | gutter_mask)
-        row = rgba[y * stride:(y + 1) * stride]
-        if row == blank:
-            continue
-        ink = different_color(row, background_tables)
-        if not ink:
-            continue
-        edge_rows[y] = (ink & edge_mask).bit_count()
-        gutter_ink += (ink & gutter_mask).bit_count()
-        stray_ink += (ink & stray_mask).bit_count()
-        active = [(i, lo, hi) for i, (_, (lo, top, hi, bottom)) in enumerate(bodies)
-                  if top <= y < bottom and body_ink[i] < body_thresholds[i]]
-        if active:
-            payload = ink & different_color(row, tint_tables)
-            for i, lo, hi in active:
-                candidates = payload & column_mask(lo, hi)
-                while candidates and body_ink[i] < body_thresholds[i]:
-                    pixel_offset = 4 * (((candidates & -candidates).bit_length() - 1) // 8)
-                    if not is_card_color(row[pixel_offset:pixel_offset + 3]):
-                        body_ink[i] += 1
-                    candidates &= candidates - 1
+    def finding(kind, message, **details):
+        check.add_diagnostic(report, kind, message, page=manifest["page"], details=details)
 
-    # Scale the noise floor by the rasterized area of a few square points.
-    edge_total = sum(edge_rows)
-    window = max(1, math.ceil(4 * scale))
-    peak = max(sum(edge_rows[y:y + window]) for y in range(height))
-    if edge_total >= max(4, math.ceil(22 * scale**2)) or peak >= max(3, math.ceil(12 * scale**2)):
-        check.add_diagnostic(report, "edge_ink", "Ink appears in the outer margin.", page=page,
-                             details={"ink_pixels": edge_total, "window_peak_pixels": peak})
-    if gutter_ink >= max(4, math.ceil(16 * scale**2)):
-        check.add_diagnostic(report, "gutter_ink", "Ink intrudes into the space between columns.", page=page,
-                             details={"ink_pixels": gutter_ink})
-    if stray_ink >= max(5, math.ceil(22 * scale**2)):
-        check.add_diagnostic(report, "render_telemetry_mismatch",
-                             "Body ink appears outside the measured layout.", page=page,
-                             details={"ink_pixels": stray_ink})
-    for (title, _), count, area, threshold in zip(bodies, body_ink, body_areas, body_thresholds):
-        if count < threshold:
-            check.add_diagnostic(report, "hollow_section", f"Section {title!r} has almost no visible body ink.",
-                                 page=page, details={"title": title, "ink_pixels": count, "body_pixels": area})
-
-
-def positive_ppi(value):
     try:
-        ppi = float(value)
-    except ValueError as exc:
-        raise argparse.ArgumentTypeError("--ppi must be finite and positive") from exc
-    if not math.isfinite(ppi) or ppi <= 0:
-        raise argparse.ArgumentTypeError("--ppi must be finite and positive")
-    return ppi
+        with Image.open(image_path, formats=("PNG",)) as png:
+            image = png.convert("RGBA")
+    except Image.DecompressionBombError as exc:
+        raise ValueError("The rendered page exceeds Pillow’s pixel limit. Lower --ppi.") from exc
+    width, height = image.size
+    expected = [manifest[key] * scale for key in ("page_width_pt", "page_height_pt")]
+    if any(abs(a - b) > 1 for a, b in zip(image.size, expected)):
+        return finding("render_telemetry_mismatch", "Rendered page dimensions disagree with telemetry.",
+                       raster_px=list(image.size), expected_px=expected)
+    fill, tint = manifest["page_fill_hex"], manifest["skyll_hex"]
+    if fill:
+        background = ImageColor.getcolor(fill, "RGBA")
+    else:
+        border = [(x, y) for y in (0, height - 1) for x in range(0, width, max(1, width // 64))]
+        border += [(x, y) for x in (0, width - 1) for y in range(0, height, max(1, height // 64))]
+        background = mode(map(image.getpixel, border))
+    tint = ImageColor.getcolor(tint, "RGBA") if tint else background
+    ink = reduce(ImageChops.lighter, (band.point(lambda v: abs(v - bg) > TOLERANCE)
+                                      for band, bg in zip(image.split(), background)))
+
+    page, margins = manifest["page"], manifest["margin_pt"]
+    px = max(2, ceil(0.2 * manifest["base_size_pt"] * scale))
+    py = max(3, ceil(0.4 * manifest["base_size_pt"] * scale))
+
+    def rect(x, y, w, h, dx=px, dy=py):
+        left, top = max(0, min(width, floor(x * scale) - dx)), max(0, min(height, floor(y * scale) - dy))
+        return [left, top, max(left, min(width, ceil((x + w) * scale) + dx)),
+                max(top, min(height, ceil((y + h) * scale) + dy))]
+
+    titles = [t for t in records["title"] if t["page"] == page]
+    sections = [s for s in records["section"] if s["page"] == page]
+    coverage = [rect(s["x_pt"], s["y_pt"], s["width_pt"], s["height_pt"])
+                for s in titles + [s for s in sections if s["column"] is None]]
+    gutters = []
+    for layout in records["layout"]:
+        cols = sorted(layout["columns"], key=lambda c: c["x_pt"])
+        x = cols[0]["x_pt"]
+        span = cols[-1]["x_pt"] + cols[-1]["width_pt"] - x
+        for band in ("top_band_", "bottom_band_"):
+            if layout[band + "page"] == page:
+                coverage.append(rect(x, layout[band + "y_pt"], span, layout[band + "height_pt"]))
+        if layout["page"] != page:
+            continue
+        boxes = [rect(c["x_pt"], c["y_pt"], c["width_pt"], c["rendered_height_pt"]) for c in cols]
+        _, top, _, bottom = rect(0, layout["grid_origin_pt"]["y"], 0, max(c["rendered_height_pt"] for c in cols), 0, 0)
+        for i, (before, after) in enumerate(pairwise(cols)):
+            a, b = ceil((before["x_pt"] + before["width_pt"]) * scale), floor(after["x_pt"] * scale)
+            pad = min(px, max(0, (b - a) // 4))
+            a, b = max(0, a + pad), min(width, b - pad)
+            if a < b and top < bottom:
+                gutters.append((a, top, b, bottom))
+                boxes[i][2], boxes[i + 1][0] = a, b
+        coverage.extend(box for c, box in zip(cols, boxes) if c["rendered_height_pt"] > 0)
+
+    end = manifest["page_height_pt"] - margins["bottom"]
+    left, top, right, bottom = rect(margins["left"], margins["top"],
+        manifest["page_width_pt"] - margins["left"] - margins["right"], end - margins["top"], px, px)
+    bleed = max((ceil(t["tint_bottom_pt"] * scale) for t in titles if t["title_style"] == "tinted"), default=0)
+    coverage.append((0, 0, width, bleed))
+    edges = [(0, bleed, left, height), (right, bleed, width, height), (0, bleed, width, top)]
+    if manifest["has_footer"]:
+        coverage.append((left, max(0, floor(end * scale) - py), right, height))
+    else:
+        edges.append((0, bottom, width, height))
+
+    def selected(boxes, outside=False):
+        out = ink.copy() if outside else Image.new("L", image.size)
+        for box in boxes:
+            if box[0] < box[2] and box[1] < box[3]:
+                out.paste(0 if outside else ink.crop(box), box)
+        return out.tobytes()
+
+    edge = selected(edges)
+    window = max(1, ceil(4 * scale))
+    rows = [edge.count(1, y, y + width) for y in range(0, len(edge), width)]
+    peak = max(sum(rows[y:y + window]) for y in range(height))
+    if sum(rows) >= max(4, ceil(22 * scale**2)) or peak >= max(3, ceil(12 * scale**2)):
+        finding("edge_ink", "Ink appears in the outer margin.", ink_pixels=sum(rows), window_peak_pixels=peak)
+    gutter = selected(gutters).count(1)
+    if gutter >= max(4, ceil(16 * scale**2)):
+        finding("gutter_ink", "Ink intrudes into the space between columns.", ink_pixels=gutter)
+    stray = selected(coverage + edges + gutters, outside=True).count(1)
+    if stray >= max(5, ceil(22 * scale**2)):
+        finding("render_telemetry_mismatch", "Body ink appears outside the measured layout.", ink_pixels=stray)
+    for s in sections:
+        if s["body_height_pt"] > check.FIT_EPSILON_PT:
+            body = image.crop(rect(s["x_pt"], s["body_y_pt"], s["width_pt"], s["body_height_pt"], 0, 0))
+            area = body.width * body.height
+            threshold = max(2, ceil(5 * scale**2), ceil(0.00015 * area))
+            count = body_ink(body, background, tint, threshold)
+            if count < threshold:
+                finding("hollow_section", f"Section {s['title']!r} has almost no visible body ink.",
+                        title=s["title"], ink_pixels=count, body_pixels=area)
 
 
 def main():
@@ -271,51 +154,52 @@ def main():
     parser.add_argument("--root", type=Path)
     parser.add_argument("--package-path", type=Path, help="local Typst package directory")
     parser.add_argument("--pixels", action="store_true", help="render PNGs and check actual ink and page count")
-    parser.add_argument("--ppi", type=positive_ppi, default=48)
+    parser.add_argument("--ppi", default=48)
     parser.add_argument("--save-meta", type=Path, help="save raw v2 telemetry JSON")
     check.add_report_arguments(parser)
     args = parser.parse_args()
-
+    try:
+        ppi = float(args.ppi)
+        if not 0 < ppi < inf:
+            raise ValueError
+    except ValueError:
+        parser.error("argument --ppi: --ppi must be finite and positive")
     source = args.poster.resolve()
     root = args.root or (REPO if REPO in source.parents else source.parent)
-    common = ["--root", str(root.resolve())]
-    if args.package_path is not None:
-        common += ["--package-path", str(args.package_path.resolve())]
-    for item in args.input:
-        common += ["--input", item]
+    common = ["--root", root.resolve()]
+    if args.package_path:
+        common += ["--package-path", args.package_path.resolve()]
+    common += [f"--input={item}" for item in args.input]
 
-    def evaluate():
-        result = run_typst(["eval", *common, "--in", str(source), "--format", "json", META_QUERY])
-        sys.stderr.write(result.stderr)
-        records = check.parse_telemetry(json.loads(result.stdout))
-        if args.save_meta is not None:
-            args.save_meta.write_text(result.stdout, encoding="utf-8")
-        return records
+    def run(command, *options):
+        return subprocess.run(["typst", command, *common, *options], text=True, capture_output=True, check=True)
 
     try:
         rules = check.load_rules(args.rules)
-        if args.pixels or args.profile == "agent":
-            with tempfile.TemporaryDirectory(prefix="paper-typoster-check-") as temp:
-                temp_dir = Path(temp)
-                # Both Typst processes read the same source. Keep diagnostics
-                # in evaluation-then-render order regardless of completion time.
-                with ThreadPoolExecutor(max_workers=1) as worker:
-                    render = worker.submit(run_typst, [
-                        "compile", *common, "--format", "png", "--ppi", str(args.ppi),
-                        str(source), str(temp_dir / "page-{p}.png"),
-                    ])
-                    records = evaluate()
-                    sys.stderr.write(render.result().stderr)
-                pages = {int(path.stem.split("-")[1]): path for path in temp_dir.glob("page-*.png")}
+        pixels = args.pixels or args.profile == "agent"
+        with (TemporaryDirectory() if pixels else nullcontext()) as temp, ThreadPoolExecutor(1) as worker:
+            pages = {}
+            if pixels:
+                dest = Path(temp) / "page-{p}.png"
+                render = worker.submit(run, "compile", "--format", "png", "--ppi", str(ppi), source, dest)
+            result = run("eval", "--in", source, "--format", "json", META_QUERY)
+            sys.stderr.write(result.stderr)
+            records = check.parse_telemetry(json.loads(result.stdout))
+            if args.save_meta:
+                args.save_meta.write_text(result.stdout, encoding="utf-8")
+            if pixels:
+                sys.stderr.write(render.result().stderr)
+                pages = {int(p.stem[5:]): p for p in Path(temp).glob("page-*.png")}
                 if not pages or set(pages) != set(range(1, len(pages) + 1)):
                     raise RuntimeError("Typst did not produce a contiguous set of page PNGs")
-                report = check.check_geometry(records, rules, profile=args.profile, page_count=len(pages))
-                for manifest in records["page"]:
-                    page = manifest["page"]
-                    if page in pages:
-                        check_page_pixels(report, records, manifest, pages[page], args.ppi / 72)
-        else:
-            report = check.check_geometry(evaluate(), rules, profile=args.profile)
+            report = check.check_geometry(records, rules, profile=args.profile, page_count=len(pages) or None)
+            for manifest in records["page"]:
+                if manifest["page"] in pages:
+                    check_page_pixels(report, records, manifest, pages[manifest["page"]], ppi / 72)
+    except subprocess.CalledProcessError as exc:
+        return check.report_error(f"typst {exc.cmd[1]} failed:\n{exc.stderr.strip()}", args.format)
+    except ImportError:
+        return check.report_error("Pixel checks require Pillow. Install it with python3 -m pip install Pillow.", args.format)
     except (OSError, RuntimeError, ValueError) as exc:
         return check.report_error(str(exc), args.format)
     return check.finish(report, args)

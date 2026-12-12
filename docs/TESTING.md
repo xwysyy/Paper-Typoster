@@ -1,6 +1,6 @@
 # Testing Paper-Typoster
 
-Use Typst 0.15.0 and Python 3.11 or newer. The Python checks and PNG tools work with the standard library. For faster pixel checks, install Pillow in your Python environment with `python3 -m pip install Pillow`. CI exercises both the accelerated and standard library paths.
+Use Typst 0.15.0 and Python 3.11 or newer. The geometry checker and package builder use the Python standard library. Pixel checks, visual tools, and regression tests also need Pillow. To match CI, run `python3 -m pip install Pillow==13.0.0` in an active virtual environment.
 
 ## Local checks
 
@@ -65,18 +65,13 @@ The checker exits `0` when no diagnostic fails, `1` when a diagnostic fails, and
 
 The JSON diagnostic report contains a summary and a `diagnostics` array. Each diagnostic has a `type`, `severity`, `message`, and an `action` slug. Unknown schemas, missing required fields, non-finite measurements, negative dimensions, unknown fit states, and invalid splits are input errors. With `--format json`, input and execution errors reported by the checker use the payload `{"schema": "paper-typoster-check/v2", "error": "<message>"}`.
 
-## Fixtures
+## Regression coverage
 
-| Path | Coverage |
-| --- | --- |
-| `tests/test_poster_check.py` | Geometry policy, malformed telemetry, expected compiler errors for invalid inputs, and live Typst and pixel checks. |
-| `tests/poster-layout-probe.typ` | Live intentionally imbalanced layout. The agent profile reports the imbalance. |
-| `tests/fixtures/` | Direct custom themes, asymmetric columns, A0, both style presets, standalone tinted titles, local heading overrides, and invalid layouts for pixel QA. |
-| `tests/test_build_universe_package.py` | Package shape, manifest and README validation, matching README quick starts, and committed-ref behavior in temporary Git repositories. |
-| `tests/test_poster_geometry.py` | Column balance, style inheritance, physical bleed with different margins, unchanged title height and grid origin, logo and footer slots, and rule spacing. |
-| `tests/test_poster_pixels.py` | Title overflow, margin ink below a tinted title, gutter ink, standalone sections, and card checks. |
-| `tests/test_render_visuals.py` | Visual render command, atomic publication, baseline filenames, and matching README previews. |
-| `tests/visual-baseline/` | Raster references for the two main examples and compact theme cases. |
+The tests generate small posters in memory and query Typst for their actual layout. Run individual cases with `python3 -m unittest discover -s tests -k test_partition`.
+
+- [Layout](../tests/test_posters.py) covers column balance, unequal widths, paper sizes, headings, gradients, physical logo and footer positions, and arrows in prose and code.
+- [Checker](../tests/test_poster_check.py) exercises both profiles, malformed measurements, expected compile errors, pixel coverage, and card overflow.
+- [Tools](../tests/test_tools.py) checks package staging from Git, bilingual examples, safe image replacement, and pixel differences.
 
 ## Visual comparison
 

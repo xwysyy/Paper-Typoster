@@ -1,5 +1,5 @@
 #import "themes.typ": _resolve-theme, _theme-state
-#import "elements.typ": _heading-font-state, _overflows-x, paper-typoster-elements
+#import "elements.typ": _heading-font, _code-font, _heading-font-state, _overflows-x, paper-typoster-elements
 
 // Keep each paper size and its default typography together while exposing
 // the two existing lookup tables to package users.
@@ -32,6 +32,7 @@
 #let _column-state = state("paper-typoster-column", none)
 #let _epsilon = 0.01pt
 #let _pt(length) = length.pt()
+#let _frame = block.with(width: 100%, spacing: 0pt, breakable: false)
 
 // Typst's contextual text.dir retains auto; mirror its language defaults.
 #let _is-rtl() = if text.dir == auto {
@@ -43,12 +44,9 @@
 // The public left/right slots are physical. Keep the text direction inside
 // each cell while compensating for the grid's RTL track order.
 #let _physical-row(columns, alignments, cells) = context {
-  let rtl = _is-rtl()
-  grid(
-    columns: if rtl { columns.rev() } else { columns },
-    align: if rtl { alignments.rev() } else { alignments },
-    ..if rtl { cells.rev() } else { cells },
-  )
+  let reverse = _is-rtl()
+  let physical(items) = if reverse { items.rev() } else { items }
+  grid(columns: physical(columns), align: physical(alignments), ..physical(cells))
 }
 
 #let _resolve-style(field, value, fallback) = {
@@ -64,37 +62,32 @@
 #let _title-ink = (title: rgb("#14181f"), subtitle: luma(70), affiliations: luma(85))
 
 #let poster-title(
-  title,
-  title-style: auto,
-  subtitle: none,
-  authors: none,
-  affiliations: none,
-  conference: none,
-  left-logo: none,
-  right-logo: none,
-  logo: none,
+  title, title-style: auto, subtitle: none, authors: none, affiliations: none,
+  conference: none, left-logo: none, right-logo: none, logo: none,
 ) = layout(size => {
   let t = _theme-state.get()
   let style = _resolve-style("title", title-style, _style-state.get().title)
-  let heading-font = _heading-font-state.get()
   let right-logo = if right-logo != none { right-logo } else { logo }
-  let lines = (
-    if conference != none {
-      (text(font: heading-font, size: 1.05em, weight: "bold", fill: t.sea, conference), 0.45em)
-    },
-    (text(font: heading-font, size: 2.8em, weight: "extrabold", fill: _title-ink.title, title), 0.75em),
-    if subtitle != none { (text(size: 1.45em, weight: "semibold", fill: _title-ink.subtitle, subtitle), 0.55em) },
-    if authors != none { (text(size: 1.75em, weight: "regular", authors), 0.45em) },
-    if affiliations != none { (text(size: 1.45em, fill: _title-ink.affiliations, affiliations), 0pt) },
-  ).filter(line => line != none).map(((line, gap)) => {
-    // Justification changes automatic hyphenation. Measure the same paragraph
-    // that will be placed in the centered stack.
-    let row = block(spacing: 0pt, {
+  let heading = text.with(font: _heading-font-state.get())
+  // Justification affects hyphenation. Measure the same rows we place.
+  let row(line, gap) = {
+    let content = block(spacing: 0pt, {
       set par(justify: false, leading: 0.35em)
       line
     })
-    (row, gap)
-  })
+    (content, gap)
+  }
+  let lines = (
+    if conference != none {
+      row(heading(size: 1.05em, weight: "bold", fill: t.sea, conference), 0.45em)
+    },
+    row(heading(size: 2.8em, weight: "extrabold", fill: _title-ink.title, title), 0.75em),
+    if subtitle != none {
+      row(text(size: 1.45em, weight: "semibold", fill: _title-ink.subtitle, subtitle), 0.55em)
+    },
+    if authors != none { row(text(size: 1.75em, weight: "regular", authors), 0.45em) },
+    if affiliations != none { row(text(size: 1.45em, fill: _title-ink.affiliations, affiliations), 0pt) },
+  ).filter(line => line != none)
   // Drop only the trailing gap after the last present line.
   let title-block = align(center, stack(..lines.flatten().slice(0, -1)))
 
@@ -102,63 +95,44 @@
   let logo-gutter = 1.4em.to-absolute()
   let logo-width = logos.map(item => measure(item).width).sum(default: 0pt)
   let title-width = size.width - logo-width - logo-gutter * logos.len()
-  // Typst caps a ragged paragraph's measured width at the constraint.
-  // Probe just past the slot to distinguish exact fits from an overlong
-  // word, even when the rest of the paragraph wraps to another line.
+  // Test just past the slot to detect overlong words even in a wrapped title.
   let limit = title-width + _epsilon
   let overflow = title-width <= 0pt or lines.any(((line, _)) =>
     measure(line).width > limit and measure(line, width: limit).width >= limit
   )
-  let content = if logos.len() == 0 {
-    title-block
-  } else {
+  let content = if logos.len() == 0 { title-block } else {
+    let gap(logo) = if logo == none { 0pt } else { logo-gutter }
+    let middle = pad(left: gap(left-logo), right: gap(right-logo), title-block)
     _physical-row(
-      (auto, 1fr, auto),
-      (left + horizon, center + top, right + horizon),
-      (
-        left-logo,
-        pad(
-          left: if left-logo == none { 0pt } else { logo-gutter },
-          right: if right-logo == none { 0pt } else { logo-gutter },
-          title-block,
-        ),
-        right-logo,
-      ),
+      (auto, 1fr, auto), (left + horizon, center + top, right + horizon),
+      (left-logo, middle, right-logo),
     )
   }
 
-  let band = block.with(width: 100%, spacing: 0pt, breakable: false,
-    inset: (top: 0.5em, bottom: 1.2em))
+  let band = _frame.with(inset: (top: 0.5em, bottom: 1.2em))
   let height = measure(band(content), width: size.width).height
-  block(width: 100%, spacing: 0pt, breakable: false, {
-    context {
-      let pos = here().position()
-      let page-height = page.height
-      // Paint beyond the measured box, leaving half the bottom inset clear.
-      let gap = 0.6em.to-absolute()
-      let tinted = style == "tinted"
-      [#metadata((
-        schema: "paper-typoster-title/v2",
-        title_style: style,
-        tint_bottom_pt: if tinted { _pt(pos.y + height - gap) },
-        page: pos.page,
-        x_pt: _pt(pos.x),
-        y_pt: _pt(pos.y),
-        width_pt: _pt(size.width),
-        height_pt: _pt(height),
-        page_height_pt: if page-height == auto { none } else { _pt(page-height) },
-        height_ratio: if page-height == auto { none } else { height / page-height },
-        overflow_x: overflow,
-      )) <paper-typoster-title>]
-      if tinted {
-        band(
-          fill: gradient.linear(_title-tint(t), t.skyll, angle: 90deg, space: color.rgb),
-          outset: (top: pos.y, left: pos.x, right: page.width - pos.x - size.width, bottom: -gap),
-          content,
-        )
-      } else {
-        band(content)
-      }
+  _frame(context {
+    let pos = here().position()
+    let tinted = style == "tinted"
+    let gap = 0.6em.to-absolute()
+    [#metadata((
+      schema: "paper-typoster-title/v2", title_style: style,
+      tint_bottom_pt: if tinted { _pt(pos.y + height - gap) },
+      page: pos.page, x_pt: _pt(pos.x), y_pt: _pt(pos.y),
+      width_pt: _pt(size.width), height_pt: _pt(height),
+      page_height_pt: if page.height != auto { _pt(page.height) },
+      height_ratio: if page.height != auto { height / page.height },
+      overflow_x: overflow,
+    )) <paper-typoster-title>]
+    if tinted {
+      // Paint to the page edges, leaving half the bottom inset clear.
+      band(
+        fill: gradient.linear(_title-tint(t), t.skyll, angle: 90deg, space: color.rgb),
+        outset: (top: pos.y, left: pos.x, right: page.width - pos.x - size.width, bottom: -gap),
+        content,
+      )
+    } else {
+      band(content)
     }
   })
 })
@@ -172,73 +146,47 @@
   repr(title)
 }
 
+#let _section-header(title, style) = {
+  set par(justify: false, leading: 0.35em)
+  let t = _theme-state.get()
+  let heading = text.with(font: _heading-font-state.get(), weight: "bold", size: 1.7em)
+  let row = block.with(width: 100%, spacing: 0pt)
+  if style == "bar" {
+    row(fill: t.sea, inset: (x: 1em, y: 0.48em), align(center, heading(fill: t.paper, title)))
+  } else {
+    // Bounds include descenders so the rule clears the heading's ink.
+    let fade = t.sky.transparentize(100%)
+    let fill = gradient.linear((t.sea, 0%), (t.sky, 42%), (fade, 92%), (fade, 100%))
+    stack(
+      row(heading(fill: t.sea, bottom-edge: "bounds", title)),
+      0.32em,
+      rect(width: 100%, height: 0.12em, radius: (left: 0.06em), stroke: none, fill: fill),
+    )
+  }
+}
+
 #let poster-section(title, body, header-style: auto) = {
   if body == none or body == [] { panic("poster-section: body must not be empty") }
-
   layout(size => {
-    let t = _theme-state.get()
-    let heading-font = _heading-font-state.get()
     let style = _resolve-style("header", header-style, _style-state.get().header)
-    let header = {
-      set par(justify: false, leading: 0.35em)
-      let heading = text.with(font: heading-font, weight: "bold", size: 1.7em)
-      if style == "bar" {
-        block(
-          width: 100%,
-          spacing: 0pt,
-          fill: t.sea,
-          inset: (x: 1em, y: 0.48em),
-          align(center, heading(fill: t.paper, title)),
-        )
-      } else {
-        // The default bottom edge is the baseline, which hides descender
-        // height from layout. Measure the heading's ink before adding the gap.
-        stack(
-          block(width: 100%, spacing: 0pt, heading(fill: t.sea, bottom-edge: "bounds", title)),
-          0.32em,
-          rect(
-            width: 100%,
-            height: 0.12em,
-            radius: (left: 0.06em),
-            stroke: none,
-            fill: gradient.linear(
-              (t.sea, 0%),
-              (t.sky, 42%),
-              (t.sky.transparentize(100%), 92%),
-              (t.sky.transparentize(100%), 100%),
-            ),
-          ),
-        )
-      }
-    }
     let body-size = measure(body, width: size.width)
-    if body-size.height < _epsilon {
-      panic("poster-section: body must have measurable height")
-    }
-    let inner = block(width: 100%, spacing: 0pt, breakable: false, {
-      header
+    if body-size.height < _epsilon { panic("poster-section: body must have measurable height") }
+    let inner = _frame({
+      _section-header(title, style)
       v(0.5em)
       body
     })
     let height = measure(inner, width: size.width).height
     let overflow = _overflows-x(body, body-size, size.width)
-    block(width: 100%, spacing: 0pt, breakable: false, {
+    _frame({
       context {
         let pos = here().position()
         [#metadata((
-          schema: "paper-typoster-section/v2",
-          title: _section-title-text(title),
-          page: pos.page,
-          column: _column-state.get(),
-          header_style: style,
-          x_pt: _pt(pos.x),
-          y_pt: _pt(pos.y),
-          width_pt: _pt(size.width),
-          height_pt: _pt(height),
-          body_y_pt: _pt(pos.y + height - body-size.height),
-          body_height_pt: _pt(body-size.height),
-          overflow_x: overflow,
-          empty: false,
+          schema: "paper-typoster-section/v2", title: _section-title-text(title),
+          page: pos.page, column: _column-state.get(), header_style: style,
+          x_pt: _pt(pos.x), y_pt: _pt(pos.y), width_pt: _pt(size.width), height_pt: _pt(height),
+          body_y_pt: _pt(pos.y + height - body-size.height), body_height_pt: _pt(body-size.height),
+          overflow_x: overflow, empty: false,
         )) <paper-typoster-section>]
       }
       inner
@@ -312,14 +260,8 @@
 }
 
 #let poster-grid(
-  columns: 3,
-  gutter: 0.55in,
-  section-gap: 0.55em,
-  top: none,
-  bottom: none,
-  balance: "min-max",
-  id: "main",
-  ..sections-args,
+  columns: 3, gutter: 0.55in, section-gap: 0.55em, top: none, bottom: none,
+  balance: "min-max", id: "main", ..sections-args,
 ) = {
   let tracks = if type(columns) == int and columns >= 1 {
     (1fr,) * columns
@@ -350,9 +292,7 @@
     let total-weight = tracks.sum()
     let widths = tracks.map(weight => track-width * (weight / total-weight))
 
-    let bands = (top, bottom).map(body => if body != none {
-      block(width: 100%, spacing: 0pt, breakable: false, body)
-    })
+    let bands = (top, bottom).map(body => if body != none { _frame(body) })
     let (top-band, bottom-band) = bands
     let (top-height, bottom-height) = bands.map(band =>
       if band == none { 0pt } else { measure(band, width: size.width).height })
@@ -377,6 +317,7 @@
     let column-bodies = ()
     let column-facts = ()
     let x-offset = 0pt
+    let right-to-left = _is-rtl()
     for (index, width) in widths.enumerate() {
       let start = splits.at(index)
       let end = splits.at(index + 1)
@@ -385,19 +326,11 @@
       let col = stack(spacing: gap, ..sections.slice(start, end))
       let rendered = measure(col, width: width).height
       selected-heights += chosen
-      column-bodies.push({
-        _column-state.update(index + 1)
-        col
-      })
+      column-bodies.push(_column-state.update(index + 1) + col)
       column-facts.push((
-        index: index + 1,
-        start: start,
-        end: end,
-        section_count: end - start,
-        x_offset: x-offset,
-        width: width,
-        natural: natural,
-        rendered: rendered,
+        index: index + 1, start: start, end: end, section_count: end - start,
+        offset: if right-to-left { size.width - x-offset - width } else { x-offset },
+        width: width, natural: natural, rendered: rendered,
       ))
       x-offset += width + gutter
     }
@@ -409,7 +342,6 @@
     let compressed = column-facts.any(col => col.rendered + _epsilon < col.natural)
     let ratio-height = if available > 0pt { available } else { page-height }
     let surrounding-column = _column-state.get()
-    let right-to-left = _is-rtl()
 
     // Keep the layout's anchor on its starting page if the grid must move.
     block(height: 0pt, spacing: 0pt, [])
@@ -417,7 +349,7 @@
       [#top-band#top-label]
       v(gap)
     }
-    block(width: 100%, spacing: 0pt, breakable: false, {
+    _frame({
       context {
         let pos = here().position()
         let top-pos = if top != none {
@@ -429,42 +361,23 @@
           if band != none { band.location().position() }
         }
         [#metadata((
-          schema: "paper-typoster-layout/v2",
-          id: id,
-          page: pos.page,
-          column_count: column-count,
-          section_count: section-count,
-          balance: balance,
-          col_widths_pt: widths.map(_pt),
-          gutter_pt: _pt(gutter),
-          section_gap_pt: _pt(gap),
-          base_size_pt: _pt(text.size),
-          grid_origin_pt: (x: _pt(pos.x), y: _pt(pos.y)),
+          schema: "paper-typoster-layout/v2", id: id, page: pos.page,
+          column_count: column-count, section_count: section-count, balance: balance,
+          col_widths_pt: widths.map(_pt), gutter_pt: _pt(gutter), section_gap_pt: _pt(gap),
+          base_size_pt: _pt(text.size), grid_origin_pt: (x: _pt(pos.x), y: _pt(pos.y)),
           top_band_height_pt: _pt(top-height),
           top_band_y_pt: if top-pos != none { _pt(top-pos.y) },
           top_band_page: if top-pos != none { top-pos.page },
           bottom_band_height_pt: _pt(bottom-height),
           bottom_band_y_pt: if bottom-pos != none { _pt(bottom-pos.y) },
           bottom_band_page: if bottom-pos != none { bottom-pos.page },
-          layout_container_height_pt: _pt(container-height),
-          available_height_pt: _pt(available),
-          splits: splits,
-          section_heights_pt: selected-heights.map(_pt),
+          layout_container_height_pt: _pt(container-height), available_height_pt: _pt(available),
+          splits: splits, section_heights_pt: selected-heights.map(_pt),
           section_heights_by_column_pt: heights.map(column => column.map(_pt)),
           columns: column-facts.map(col => (
-            index: col.index,
-            start: col.start,
-            end: col.end,
-            section_count: col.section_count,
-            x_pt: _pt(pos.x + if right-to-left {
-              size.width - col.x_offset - col.width
-            } else {
-              col.x_offset
-            }),
-            y_pt: _pt(pos.y),
-            width_pt: _pt(col.width),
-            natural_height_pt: _pt(col.natural),
-            rendered_height_pt: _pt(col.rendered),
+            index: col.index, start: col.start, end: col.end, section_count: col.section_count,
+            x_pt: _pt(pos.x + col.offset), y_pt: _pt(pos.y), width_pt: _pt(col.width),
+            natural_height_pt: _pt(col.natural), rendered_height_pt: _pt(col.rendered),
             shortfall_vs_max_pt: _pt(max-natural - col.natural),
             fill_ratio: col.rendered / ratio-height,
             overflow_pt: _pt(calc.max(0pt, col.rendered - available)),
@@ -489,31 +402,13 @@
 }
 
 #let paper-typoster(
-  doc,
-  title: none,
-  subtitle: none,
-  authors: none,
-  affiliations: none,
-  conference: none,
-  left-logo: none,
-  right-logo: none,
-  logo: none,
-  footer-left: none,
-  footer-center: none,
-  footer-right: none,
-  footer: none,
-  theme: "sky",
-  style: "clean",
-  title-style: auto,
-  header-style: auto,
-  size: "48x36",
-  paper: auto,
-  margin: auto,
+  doc, title: none, subtitle: none, authors: none, affiliations: none, conference: none,
+  left-logo: none, right-logo: none, logo: none,
+  footer-left: none, footer-center: none, footer-right: none, footer: none,
+  theme: "sky", style: "clean", title-style: auto, header-style: auto,
+  size: "48x36", paper: auto, margin: auto,
   font: ("Times New Roman", "Liberation Serif", "Libertinus Serif", "Noto Serif CJK SC"),
-  heading-font: ("Libertinus Sans", "Noto Sans CJK SC"),
-  code-font: ("Maple Mono", "Noto Sans Mono CJK SC"),
-  base-size: auto,
-  lang: "en",
+  heading-font: _heading-font, code-font: _code-font, base-size: auto, lang: "en",
 ) = {
   let t = _resolve-theme(theme)
   if style not in _styles {
@@ -529,30 +424,22 @@
   let page-size = if paper == auto { paper-typoster-sizes.at(size) } else { paper }
   let default-base-size = paper-typoster-base-sizes.at(size)
   let default-margin = (x: 0.72in, y: 0.55in)
-  let has-footer = (footer, footer-left, footer-center, footer-right).any(item => item != none)
+  let left-slot = if footer-left != none { footer-left } else { footer }
+  let slots = (left-slot, footer-center, footer-right)
+  let has-footer = slots.any(item => item != none)
   let poster-footer = if has-footer {
-    align(bottom, _physical-row(
-      (1fr, 1fr, 1fr),
-      (left, center, right),
-      (if footer-left != none { footer-left } else { footer }, footer-center, footer-right)
-        .map(item => text(size: 0.46em, fill: luma(85), item)),
-    ))
+    let cells = slots.map(item => text(size: 0.46em, fill: luma(85), item))
+    align(bottom, _physical-row((1fr, 1fr, 1fr), (left, center, right), cells))
   }
 
   set text(
-    font: font,
-    lang: lang,
+    font: font, lang: lang, weight: "regular", style: "normal",
     size: if base-size == auto { default-base-size } else { base-size },
-    weight: "regular",
-    style: "normal",
   )
   set page(
-    width: page-size.width,
-    height: page-size.height,
+    width: page-size.width, height: page-size.height,
     margin: if margin == auto { default-margin } else { margin },
-    fill: t.page-fill,
-    numbering: none,
-    footer: poster-footer,
+    fill: t.page-fill, numbering: none, footer: poster-footer,
   )
   set par(justify: true, leading: 0.58em)
   set heading(numbering: none)
@@ -576,19 +463,15 @@
     )
     _page-meta-state.update((height: page-size.height, bottom: bottom))
     [#metadata((
-      schema: "paper-typoster-page/v2",
-      page: pos.page,
-      page_width_pt: _pt(page-size.width),
-      page_height_pt: _pt(page-size.height),
-      margin_pt: (left: margin-pt(left), right: margin-pt(right), top: margin-pt(top), bottom: margin-pt(bottom)),
-      base_size_pt: _pt(text.size),
-      default_base_size_pt: _pt(default-base-size),
-      style: style,
-      title_style: title-style,
-      header_style: header-style,
-      page_fill_hex: t.page-fill.to-hex(),
-      skyll_hex: t.skyll.to-hex(),
-      has_footer: has-footer,
+      schema: "paper-typoster-page/v2", page: pos.page,
+      page_width_pt: _pt(page-size.width), page_height_pt: _pt(page-size.height),
+      margin_pt: (
+        left: margin-pt(left), right: margin-pt(right),
+        top: margin-pt(top), bottom: margin-pt(bottom),
+      ),
+      base_size_pt: _pt(text.size), default_base_size_pt: _pt(default-base-size),
+      style: style, title_style: title-style, header_style: header-style,
+      page_fill_hex: t.page-fill.to-hex(), skyll_hex: t.skyll.to-hex(), has_footer: has-footer,
       theme_name: if type(theme) == str { theme } else { "custom" },
       style_overridden: (base-size != auto and text.size < default-base-size)
         or (margin != auto and smaller-margin),
@@ -597,14 +480,8 @@
 
   if title != none {
     poster-title(
-      title,
-      subtitle: subtitle,
-      authors: authors,
-      affiliations: affiliations,
-      conference: conference,
-      left-logo: left-logo,
-      right-logo: right-logo,
-      logo: logo,
+      title, subtitle: subtitle, authors: authors, affiliations: affiliations, conference: conference,
+      left-logo: left-logo, right-logo: right-logo, logo: logo,
     )
   }
   doc
