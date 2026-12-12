@@ -2,90 +2,106 @@
 """Render the single-page visual regression set with the CI font choices."""
 
 import argparse
+from concurrent.futures import ThreadPoolExecutor
+from contextlib import contextmanager
 from pathlib import Path
+import runpy
+import shutil
 import subprocess
 import sys
 import tempfile
 
 
 ROOT = Path(__file__).resolve().parents[1]
-THEME_VARIANTS = (
-    ("sky", "clean"), ("sunset", "clean"), ("sunset", "classic"),
-    ("forest", "clean"), ("midnight", "clean"), ("violet", "clean"), ("graphite", "clean"),
-)
-VISUALS = (
-    ("poster-sky-clean.png", "examples/poster.typ", ()),
-    ("poster-sunset-classic.png", "examples/poster-sunset.typ", ()),
-    *(
-        (f"theme-{theme}-{style}.png", "examples/theme-preview.typ",
-         ("--input", f"theme={theme}", "--input", f"style={style}"))
-        for theme, style in THEME_VARIANTS
-    ),
-)
-VISUAL_NAMES = frozenset(name for name, _, _ in VISUALS)
-PNG_SIGNATURE = b"\x89PNG\r\n\x1a\n"
+png_scanlines = runpy.run_path(str(ROOT / "scripts" / "compare-png"))["png_scanlines"]
+VISUALS = {
+    "poster-sky-clean.png": ("examples/poster.typ",),
+    "poster-sunset-classic.png": ("examples/poster-sunset.typ",),
+    **{f"theme-{theme}-{style}.png": ("--input", f"theme={theme}", "--input", f"style={style}",
+                                     "examples/theme-preview.typ")
+       for theme, style in (
+           ("sky", "clean"), ("sunset", "clean"), ("sunset", "classic"),
+           ("forest", "clean"), ("midnight", "clean"), ("violet", "clean"), ("graphite", "clean"),
+       )},
+}
 
 
-def render_set(staged, ppi):
-    for name, source, inputs in VISUALS:
+def render_set(staged, ppi, jobs=1):
+    def render(name):
         print(f"Rendering {name} at {ppi} ppi", flush=True)
         subprocess.run(
-            ["typst", "compile", "--root", str(ROOT), "--input", "visual-ci=true",
-             *inputs, "--format", "png", "--ppi", str(ppi), source, str(staged / name)],
+            ["typst", "compile", "--root", ROOT, "--input", "visual-ci=true",
+             "--format", "png", "--ppi", str(ppi), *VISUALS[name], staged / name],
             cwd=ROOT, check=True,
         )
 
+    if jobs == 1:
+        for name in VISUALS:
+            render(name)
+    else:
+        # Join every compiler before publishing or removing the staged directory.
+        with ThreadPoolExecutor(max_workers=min(jobs, len(VISUALS))) as pool:
+            list(pool.map(render, VISUALS))
 
-def publish(staged, output):
+
+def validate(staged):
     actual = {path.name for path in staged.iterdir()}
-    if actual != VISUAL_NAMES:
-        missing = ", ".join(sorted(VISUAL_NAMES - actual)) or "none"
-        extra = ", ".join(sorted(actual - VISUAL_NAMES)) or "none"
+    if actual != VISUALS.keys():
+        missing = ", ".join(sorted(VISUALS.keys() - actual)) or "none"
+        extra = ", ".join(sorted(actual - VISUALS.keys())) or "none"
         raise ValueError(f"incomplete visual set (missing {missing}, unexpected {extra})")
-    for path in staged.iterdir():
+    for name in VISUALS:
+        path = staged / name
         if path.is_symlink() or not path.is_file():
             raise ValueError(f"visual output is not a regular file: {path.name}")
-        with path.open("rb") as image:
-            if image.read(len(PNG_SIGNATURE)) != PNG_SIGNATURE:
-                raise ValueError(f"visual output is not a PNG: {path.name}")
-
-    if output.is_symlink() or (output.exists() and not output.is_dir()):
-        raise ValueError(f"output is not a regular directory: {output}")
-    if not output.exists():
-        staged.rename(output)
-        return
-    for path in output.iterdir():
-        if path.name not in VISUAL_NAMES or path.is_symlink() or not path.is_file():
-            raise ValueError(f"output directory contains a file outside the visual set: {path.name}")
-
-    # Every render succeeds before the destination changes. A failed publish
-    # restores the previous set instead of leaving a mixture of generations.
-    previous = staged.parent / "previous"
-    output.rename(previous)
-    try:
-        staged.rename(output)
-    except OSError:
-        previous.rename(output)
-        raise
+        png_scanlines(path)
 
 
-def main():
+@contextmanager
+def publish(output):
+    """Stage renders and CI downloads with the same file-set and rollback policy."""
+    output.parent.mkdir(parents=True, exist_ok=True)
+    with tempfile.TemporaryDirectory(prefix=f".{output.name}.render-", dir=output.parent) as tmp:
+        staged = Path(tmp) / "current"
+        staged.mkdir()
+        yield staged
+        validate(staged)
+        if output.is_symlink() or (output.exists() and not output.is_dir()):
+            raise ValueError(f"output is not a regular directory: {output}")
+        if not output.exists():
+            staged.rename(output)
+            return
+        for path in output.iterdir():
+            if path.name not in VISUALS or path.is_symlink() or not path.is_file():
+                raise ValueError(f"output directory contains a file outside the visual set: {path.name}")
+
+        # Keep the backup outside temporary cleanup if restoring it also fails.
+        previous = Path(tmp + ".previous")
+        output.rename(previous)
+        try:
+            staged.rename(output)
+        except BaseException:
+            previous.rename(output)
+            raise
+        shutil.rmtree(previous)
+
+
+def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("output", type=Path)
     parser.add_argument("--ppi", type=int, default=48)
-    args = parser.parse_args()
+    parser.add_argument("--jobs", type=int, default=1, metavar="N",
+                        help="maximum concurrent Typst processes (default: 1)")
+    args = parser.parse_args(argv)
     if args.ppi < 1:
         parser.error("--ppi must be positive")
+    if args.jobs < 1:
+        parser.error("--jobs must be positive")
 
-    requested = args.output.expanduser().absolute()
-    output = requested.parent.resolve() / requested.name
     try:
-        output.parent.mkdir(parents=True, exist_ok=True)
-        with tempfile.TemporaryDirectory(prefix=f".{output.name}.render-", dir=output.parent) as temporary:
-            staged = Path(temporary) / "current"
-            staged.mkdir()
-            render_set(staged, args.ppi)
-            publish(staged, output)
+        output = args.output.expanduser().absolute()
+        with publish(output) as staged:
+            render_set(staged, args.ppi, args.jobs)
     except subprocess.CalledProcessError as exc:
         return exc.returncode
     except (OSError, ValueError) as exc:

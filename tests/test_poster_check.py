@@ -341,28 +341,35 @@ class LiveTypstTest(unittest.TestCase):
         report = json.loads(result.stdout)
         return {finding["type"]: finding for finding in report["diagnostics"]}
 
-    def test_live_theme_panics_on_missing_field(self):
-        result = subprocess.run(
-            ["typst", "compile", "--root", ROOT, "tests/fixtures/panic/missing-theme-field.typ", "-"],
-            text=True, stdout=subprocess.DEVNULL, stderr=subprocess.PIPE, cwd=ROOT,
+    def test_invalid_posters_report_the_matching_panic(self):
+        cases = (
+            ('poster-grid(balance: "average", [Text])', "poster-grid: balance must be"),
+            ('poster-grid(columns: (1fr, 0fr), [Text])', "poster-grid: columns must be"),
+            ('poster-grid(gutter: -1pt, [Text])', "poster-grid: gutter and section-gap must be nonnegative"),
+            ('poster-grid(section-gap: -1pt, [Text])', "poster-grid: gutter and section-gap must be nonnegative"),
+            ('poster-section([Title], [Text], header-style: "ribbon")', "paper-typoster: header-style must be"),
+            ('poster-section[Empty][]', "poster-section: body must not be empty"),
+            ('stat-strip(metric([42], none))', "metric requires nonempty label"),
+            ('textbox()', "textbox requires at least one body"),
+            ('textbox(width: 10pt, gutter: 10pt, [A], [B])', "textbox: gutter leaves no space"),
+            ('show: paper-typoster.with(style: "minimal")', "paper-typoster: style must be"),
+            ('show: paper-typoster.with(title-style: "bar")', "paper-typoster: title-style must be"),
+            ('show: paper-typoster.with(theme: "unknown")', "unknown Paper-Typoster theme"),
+            ('show: paper-typoster.with(theme: (sea: black, sky: silver, skyll: luma(247), paper: white))',
+             "Paper-Typoster theme dictionary is missing field `page-fill`"),
+            *((f'show: paper-typoster.with(theme: themes.sky + ({field}: {value}))',
+               f"Paper-Typoster theme field `{field}` requires a color")
+              for field, value in (("page-fill", "none"), ("page-fill", "auto"), ("paper", "42"))),
         )
-        self.assertEqual(result.returncode, 1, result.stderr)
-        self.assertIn("panicked with: Paper-Typoster theme dictionary is missing field `page-fill`", result.stderr)
-
-    def test_live_theme_panics_on_non_color_field(self):
-        for field, value in (("page-fill", "none"), ("page-fill", "auto"), ("paper", "42")):
-            with self.subTest(field=field, value=value):
-                source = (
-                    '#import "/paper-typoster.typ": *\n'
-                    f'#show: paper-typoster.with(theme: themes.sky + ({field}: {value}))\n'
-                    'Poster\n'
-                )
+        for code, message in cases:
+            with self.subTest(code=code):
                 result = subprocess.run(
-                    ["typst", "compile", "--root", ROOT, "-", "-"], input=source,
-                    text=True, stdout=subprocess.DEVNULL, stderr=subprocess.PIPE, cwd=ROOT,
+                    ["typst", "compile", "--root", ROOT, "--diagnostic-format", "short", "-", "-"],
+                    input=f'#import "/paper-typoster.typ": *\n#{code}\nPoster\n', cwd=ROOT,
+                    text=True, stdout=subprocess.DEVNULL, stderr=subprocess.PIPE,
                 )
                 self.assertEqual(result.returncode, 1, result.stderr)
-                self.assertIn(f"panicked with: Paper-Typoster theme field `{field}` requires a color", result.stderr)
+                self.assertIn("panicked with: " + message, result.stderr)
 
     def test_live_uneven_probe(self):
         findings = self.check("tests/poster-layout-probe.typ", "--profile", "agent", expected_code=1)

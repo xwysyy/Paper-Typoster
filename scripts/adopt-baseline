@@ -7,12 +7,11 @@ from pathlib import Path
 import runpy
 import subprocess
 import sys
-import tempfile
 
 
 ROOT = Path(__file__).resolve().parents[1]
 BASELINE = ROOT / "tests" / "visual-baseline"
-PUBLISH = runpy.run_path(str(ROOT / "scripts" / "render-visuals"))["publish"]
+publish = runpy.run_path(str(ROOT / "scripts" / "render-visuals"))["publish"]
 
 
 def capture(*command):
@@ -38,6 +37,14 @@ def current_run():
     return str(run["databaseId"])
 
 
+def adopt(run_id, baseline):
+    with publish(baseline) as staged:
+        subprocess.run(
+            ["gh", "run", "download", run_id, "--name", "visual-current", "--dir", staged],
+            cwd=ROOT, check=True,
+        )
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("run_id", nargs="?", help="workflow run ID (default: current branch at HEAD)")
@@ -46,14 +53,7 @@ def main():
         run_id = args.run_id or current_run()
         if not run_id.isdecimal():
             raise ValueError("run ID must be numeric")
-        with tempfile.TemporaryDirectory(prefix=".adopt-baseline-", dir=BASELINE.parent) as temporary:
-            staged = Path(temporary) / "current"
-            staged.mkdir()
-            subprocess.run(
-                ["gh", "run", "download", run_id, "--name", "visual-current", "--dir", str(staged)],
-                cwd=ROOT, check=True,
-            )
-            PUBLISH(staged, BASELINE)
+        adopt(run_id, BASELINE)
     except (OSError, ValueError, subprocess.CalledProcessError) as exc:
         print(f"adopt-baseline: {exc}", file=sys.stderr)
         return 1

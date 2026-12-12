@@ -77,6 +77,18 @@ class PosterGeometryTest(unittest.TestCase):
         self.assertEqual(result.returncode, 0, result.stderr)
         return result.stdout
 
+    def test_partition_keeps_taller_but_better_balanced_fits(self):
+        # Equal counts cap the tallest column at 8pt. The 9/4/4 split
+        # beats 2/7/8 on range when the extra point is available.
+        cases = self.run_typst("", "eval", "--format", "json", """{
+            import "/src/poster.typ": _partition
+            let heights = ((1pt, 1pt, 7pt, 4pt, 4pt),) * 3
+            (_partition(heights, 0pt, 9pt, "min-max"),
+             _partition(heights, 0pt, 9pt, "min-range"),
+             _partition(heights, 0pt, 7pt, "min-range"))
+        }""")
+        self.assertEqual(json.loads(cases), [[0, 2, 3, 5], [0, 3, 4, 5], [0, 2, 3, 5]])
+
     def test_presets_and_independent_overrides(self):
         for options, preset, title, header in (
             ("", "clean", "tinted", "open"),

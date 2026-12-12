@@ -14,7 +14,7 @@ A `plain` title leaves the page fill visible. A `tinted` title blends 60% `skyll
 
 Section titles are bold in `heading-font`. The `bar` style uses a full-width `sea` background and `paper` text. The `open` style uses `sea` text and a full-width `0.12em` rule, with a `0.32em` gap below the heading's ink bounds. The rule starts at `sea`, passes through `sky` at 42%, and is transparent from 92% through the right edge. Set the global style on `paper-typoster` or override it on an individual `poster-section`.
 
-Body text uses `0.58em` paragraph leading, and lists and enumerations use `1.2em` spacing. Strong text increases size to `1.1em` with font weight, tracking, and hair spacing. Table captions sit above the table. Figure captions sit below. Cards, code blocks, and zebra table rows use `skyll`. Inline code uses paint outset to keep the text on the surrounding baseline. Arrow substitutions apply to prose and leave raw code literal.
+Body text uses `0.58em` paragraph leading, and lists and enumerations use `1.2em` spacing. Strong text increases size to `1.1em` with font weight, tracking, and hair spacing. Table captions sit above the table. Figure captions sit below. Cards, code blocks, and zebra table rows use `skyll`. Inline code uses paint outset to keep the text on the surrounding baseline. Arrow substitutions apply to prose and leave raw code literal. Use `-->` for a long right arrow and `\<--` for a long left arrow in markup, where a bare `<--` starts a label.
 
 ## Column partition
 
@@ -24,6 +24,8 @@ A segment consists of consecutive sections, and its natural height is the sum of
 
 - `min-max` minimizes the tallest natural column height, then minimizes the difference between the tallest and shortest.
 - `min-range` minimizes that difference among partitions that fit, then prefers a lower maximum height. If no candidate fits, it uses the `min-max` split and the telemetry carries the overflow.
+
+Both `gutter` and `section-gap` must be nonnegative. An initial split by section count bounds the tallest column needed for `min-max`. For `min-range`, the search also retains all splits within the available height. Once a segment exceeds this limit, adding more sections cannot make it fit.
 
 The writing area available to the columns is the remaining body region after the title and any preceding content, with the spanning bands and their gaps subtracted. The top and bottom bands participate in the budget and have their own physical locations. Layout overflow can force content onto a later page. The grid reports the remaining budget at its starting location as well as the physical location of the rendered columns.
 

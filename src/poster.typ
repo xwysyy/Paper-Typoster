@@ -1,29 +1,27 @@
 #import "themes.typ": _resolve-theme, _theme-state
 #import "elements.typ": _heading-font-state, _overflows-x, paper-typoster-elements
 
-#let paper-typoster-sizes = (
-  "48x36": (width: 48in, height: 36in),
-  "60x36": (width: 60in, height: 36in),
-  "72x36": (width: 72in, height: 36in),
-  "36x48": (width: 36in, height: 48in),
-  "24x36": (width: 24in, height: 36in),
-  a0: (width: 841mm, height: 1189mm),
-  a0-landscape: (width: 1189mm, height: 841mm),
-  a1: (width: 594mm, height: 841mm),
-  a1-landscape: (width: 841mm, height: 594mm),
-)
-
-#let paper-typoster-base-sizes = (
-  "48x36": 26pt,
-  "60x36": 28pt,
-  "72x36": 28pt,
-  "36x48": 26pt,
-  "24x36": 22pt,
-  a0: 26pt,
-  a0-landscape: 26pt,
-  a1: 22pt,
-  a1-landscape: 22pt,
-)
+// Keep each paper size and its default typography together while exposing
+// the two existing lookup tables to package users.
+#let (paper-typoster-sizes, paper-typoster-base-sizes) = {
+  let sizes = (:)
+  let bases = (:)
+  for (name, width, height, base) in (
+    ("48x36", 48in, 36in, 26pt),
+    ("60x36", 60in, 36in, 28pt),
+    ("72x36", 72in, 36in, 28pt),
+    ("36x48", 36in, 48in, 26pt),
+    ("24x36", 24in, 36in, 22pt),
+    ("a0", 841mm, 1189mm, 26pt),
+    ("a0-landscape", 1189mm, 841mm, 26pt),
+    ("a1", 594mm, 841mm, 22pt),
+    ("a1-landscape", 841mm, 594mm, 22pt),
+  ) {
+    sizes.insert(name, (width: width, height: height))
+    bases.insert(name, base)
+  }
+  (sizes, bases)
+}
 
 #let _styles = (
   clean: (title: "tinted", header: "open"),
@@ -53,18 +51,11 @@
   )
 }
 
-#let _resolve-title-style(value, fallback) = {
+#let _resolve-style(field, value, fallback) = {
   if value == auto { return fallback }
-  if value not in ("plain", "tinted") {
-    panic("paper-typoster: title-style must be auto, `plain` or `tinted`, got " + repr(value))
-  }
-  value
-}
-
-#let _resolve-header-style(value, fallback) = {
-  if value == auto { return fallback }
-  if value not in ("bar", "open") {
-    panic("paper-typoster: header-style must be auto, `bar` or `open`, got " + repr(value))
+  let choices = _styles.values().map(style => style.at(field))
+  if value not in choices {
+    panic("paper-typoster: " + field + "-style must be auto, " + choices.join(" or ") + ", got " + repr(value))
   }
   value
 }
@@ -84,7 +75,7 @@
   logo: none,
 ) = layout(size => {
   let t = _theme-state.get()
-  let style = _resolve-title-style(title-style, _style-state.get().title)
+  let style = _resolve-style("title", title-style, _style-state.get().title)
   let heading-font = _heading-font-state.get()
   let right-logo = if right-logo != none { right-logo } else { logo }
   let lines = (
@@ -104,9 +95,8 @@
     })
     (row, gap)
   })
-  let title-block = align(center, stack(..lines.enumerate().map(((i, (line, gap))) => {
-    (line,) + if i < lines.len() - 1 { (gap,) } else { () }
-  }).flatten()))
+  // Drop only the trailing gap after the last present line.
+  let title-block = align(center, stack(..lines.flatten().slice(0, -1)))
 
   let logos = (left-logo, right-logo).filter(item => item != none)
   let logo-gutter = 1.4em.to-absolute()
@@ -188,30 +178,23 @@
   layout(size => {
     let t = _theme-state.get()
     let heading-font = _heading-font-state.get()
-    let style = _resolve-header-style(header-style, _style-state.get().header)
+    let style = _resolve-style("header", header-style, _style-state.get().header)
     let header = {
       set par(justify: false, leading: 0.35em)
+      let heading = text.with(font: heading-font, weight: "bold", size: 1.7em)
       if style == "bar" {
         block(
           width: 100%,
           spacing: 0pt,
           fill: t.sea,
           inset: (x: 1em, y: 0.48em),
-          align(center, text(font: heading-font, fill: t.paper, weight: "bold", size: 1.7em, title)),
+          align(center, heading(fill: t.paper, title)),
         )
       } else {
         // The default bottom edge is the baseline, which hides descender
         // height from layout. Measure the heading's ink before adding the gap.
-        let heading = text(
-          font: heading-font,
-          fill: t.sea,
-          weight: "bold",
-          size: 1.7em,
-          bottom-edge: "bounds",
-          title,
-        )
         stack(
-          block(width: 100%, spacing: 0pt, heading),
+          block(width: 100%, spacing: 0pt, heading(fill: t.sea, bottom-edge: "bounds", title)),
           0.32em,
           rect(
             width: 100%,
@@ -278,18 +261,32 @@
     prefix
   })
 
-  // Each prefix retains the attainable height intervals that aren't contained
-  // by another. Adding the same segment preserves containment, so discarded
-  // intervals cannot improve either balance objective or fit where others fail.
+  // Splitting by section count gives a feasible upper bound for min-max.
+  // Min-range must also keep every split that fits, even if taller.
+  let limit = if balance == "min-range" { available-height } else { 0pt }
+  for (i, prefix) in prefixes.enumerate() {
+    let start = calc.floor(section-count * i / column-count)
+    let end = calc.floor(section-count * (i + 1) / column-count)
+    limit = calc.max(limit, prefix.at(end) - prefix.at(start) + (end - start - 1) * section-gap)
+  }
+
+  // A smaller attainable interval dominates one containing it. Adding the
+  // same next column preserves containment and cannot reverse that ordering.
   let previous = (((low: none, high: 0pt, splits: (0,)),),) + ((),) * section-count
   for (index, prefix) in prefixes.enumerate() {
     let current = ((),) * (section-count + 1)
     let last-end = section-count - (column-count - index - 1)
     let first-end = if index == column-count - 1 { last-end } else { index + 1 }
+    let first-start = index
+    let height-between(start, end) = prefix.at(end) - prefix.at(start) + (end - start - 1) * section-gap
     for end in range(first-end, last-end + 1) {
+      // Nonnegative heights and gaps let us retire an overlong start
+      // permanently. The first column can only start at section zero.
+      while first-start < end and height-between(first-start, end) > limit { first-start += 1 }
+      if index == 0 and first-start > 0 { break }
       let choices = ()
-      for start in range(index, end) {
-        let height = prefix.at(end) - prefix.at(start) + (end - start - 1) * section-gap
+      for start in range(first-start, if index == 0 { 1 } else { end }) {
+        let height = height-between(start, end)
         for prior in previous.at(start) {
           let low = if prior.low == none { height } else { calc.min(prior.low, height) }
           let high = calc.max(prior.high, height)
@@ -345,6 +342,9 @@
   layout(size => {
     let gutter = gutter.to-absolute()
     let gap = section-gap.to-absolute()
+    if gutter < 0pt or gap < 0pt {
+      panic("poster-grid: gutter and section-gap must be nonnegative")
+    }
     let track-width = size.width - (column-count - 1) * gutter
     if track-width <= 0pt { panic("poster-grid: gutter leaves no space for the columns") }
     let total-weight = tracks.sum()
@@ -354,7 +354,8 @@
       block(width: 100%, spacing: 0pt, breakable: false, body)
     })
     let (top-band, bottom-band) = bands
-    let (top-height, bottom-height) = bands.map(band => measure(band, width: size.width).height)
+    let (top-height, bottom-height) = bands.map(band =>
+      if band == none { 0pt } else { measure(band, width: size.width).height })
     let band-gaps = bands.filter(band => band != none).len() * gap
     let top-label = label("paper-typoster-top-band:" + id)
     let bottom-label = label("paper-typoster-bottom-band:" + id)
@@ -508,20 +509,20 @@
   size: "48x36",
   paper: auto,
   margin: auto,
-  font: ("Times New Roman", "Noto Serif CJK SC"),
+  font: ("Times New Roman", "Liberation Serif", "Libertinus Serif", "Noto Serif CJK SC"),
   heading-font: ("Libertinus Sans", "Noto Sans CJK SC"),
   code-font: ("Maple Mono", "Noto Sans Mono CJK SC"),
   base-size: auto,
   lang: "en",
 ) = {
   let t = _resolve-theme(theme)
-  if style not in _styles.keys() {
+  if style not in _styles {
     panic("paper-typoster: style must be `clean` or `classic`, got " + repr(style))
   }
   let preset = _styles.at(style)
-  let title-style = _resolve-title-style(title-style, preset.title)
-  let header-style = _resolve-header-style(header-style, preset.header)
-  if size not in paper-typoster-sizes.keys() {
+  let title-style = _resolve-style("title", title-style, preset.title)
+  let header-style = _resolve-style("header", header-style, preset.header)
+  if size not in paper-typoster-sizes {
     panic("paper-typoster: unknown size " + repr(size)
       + "; available sizes: " + paper-typoster-sizes.keys().join(", "))
   }

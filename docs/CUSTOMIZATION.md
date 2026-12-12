@@ -40,12 +40,12 @@ Use a contrast ratio of at least 4.5:1 for `paper` against `sea` and for `sea` a
 
 | Parameter | Default | Use |
 | --- | --- | --- |
-| `font` | `("Times New Roman", "Noto Serif CJK SC")` | Body, subtitle, authors, and affiliations |
+| `font` | `("Times New Roman", "Liberation Serif", "Libertinus Serif", "Noto Serif CJK SC")` | Body, subtitle, authors, and affiliations |
 | `heading-font` | `("Libertinus Sans", "Noto Sans CJK SC")` | Headline, conference, section titles, and component headings |
 | `code-font` | `("Maple Mono", "Noto Sans Mono CJK SC")` | Inline and block raw code |
 | `lang` | `"en"` | Typst text language |
 
-Use `typst fonts` to see available families on the local machine. The initializer uses the embedded Libertinus Serif and DejaVu Sans Mono, so it can compile with `--ignore-system-fonts`. Typst web app users can select fonts available in the web environment.
+When Times New Roman is missing, Latin text falls back to Liberation Serif or Typst's embedded Libertinus Serif before trying the CJK font. Use `typst fonts` to see available families on the local machine. The initializer uses the embedded Libertinus Serif and DejaVu Sans Mono, so it can compile with `--ignore-system-fonts`. Typst web app users can select fonts available in the web environment.
 
 For deterministic rendering, the examples accept `--input visual-ci=true`. This selects Liberation Serif with Noto Serif CJK SC, Libertinus Sans with Noto Sans CJK SC, and DejaVu Sans Mono with Noto Sans Mono CJK SC. CI installs `fonts-dejavu-core`, `fonts-liberation`, `fonts-noto-cjk`, `fonts-noto-cjk-extra`, and the Libertinus Sans OTFs from the v7.051 release. Local comparisons require the same fonts and renderer. Point Typst to a temporary font directory with `TYPST_FONT_PATHS` when testing an uninstalled set.
 
@@ -83,12 +83,11 @@ Review the `visual-current` artifact before adopting an intentional change. With
 ```bash
 scripts/adopt-baseline
 scripts/adopt-baseline <run-id>
-scripts/gen-previews
 ```
 
-`gen-previews` copies `theme-sunset-clean.png` and `theme-sunset-classic.png` from the adopted set to the matching `assets/preview-sunset-*.png` files. Review the baselines and previews together. When the visual set changes, update the filenames and local reference images together before the first CI run, then adopt the reviewed Ubuntu renders and regenerate the previews. The main README image shows the starter. With `TYPST_PACKAGE_PATH` pointing to the staged package tree, regenerate it with `typst compile --root . --ignore-system-fonts --ppi 60 template/main.typ thumbnail.png`.
+Both READMEs link directly to `tests/visual-baseline/theme-sunset-clean.png` and `theme-sunset-classic.png` at an immutable Git ref. After committing reviewed CI images, update both sets of links to that commit or the matching release tag. The main README image shows the starter. With `TYPST_PACKAGE_PATH` pointing to the staged package tree, regenerate it with `typst compile --root . --ignore-system-fonts --ppi 60 template/main.typ thumbnail.png`.
 
-The `visual-regression` workflow runs on pushes to `main` and on pull requests that affect the build, tests, or rendering. Both jobs pin Typst 0.15.0. `package-shape` stages the allowlist, checks that both READMEs contain the same quick-start code, compiles the extracted quick start, the starter, and an initialized project, and runs the agent checker on the starter. `render` checks the default examples before installing the CI fonts, then runs unit, contrast, layout, API, panic, and visual regression checks. The workflow uploads `visual-current` whenever the render set is available. A failed comparison also uploads `visual-diff` images when available. [Visual regression workflow](../.github/workflows/visual-regression.yml)
+The `visual-regression` workflow runs on pushes to `main` and on pull requests that affect the build, tests, or rendering. Both jobs pin Typst 0.15.0. `package-shape` stages the allowlist, compiles the extracted quick start, the starter, and an initialized project, and runs the agent checker on the starter. `render` checks the default examples before installing the CI fonts, then checks the bilingual quick start, unit tests, contrast, layout, API fixtures and visual baselines. The workflow uploads `visual-current` whenever the render set is available. A failed comparison also uploads `visual-diff` images when available. [Visual regression workflow](../.github/workflows/visual-regression.yml)
 
 ## Universe release staging
 

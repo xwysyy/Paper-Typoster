@@ -3,6 +3,7 @@
 
 import argparse
 from collections import Counter
+from concurrent.futures import ThreadPoolExecutor
 from functools import cache
 import json
 import math
@@ -31,9 +32,7 @@ def run_typst(args):
     process = subprocess.run(["typst", *args], capture_output=True, text=True)
     if process.returncode != 0:
         raise RuntimeError(f"typst {args[0]} failed:\n{process.stderr.strip()}")
-    if process.stderr:
-        sys.stderr.write(process.stderr)
-    return process.stdout
+    return process
 
 
 def background_color(width, height, rgba):
@@ -53,23 +52,26 @@ def color_tables(color):
     return tuple(bytes(abs(value - channel) > COLOR_TOLERANCE for value in range(256)) for channel in color)
 
 
-def different_color(channels, tables):
-    # Each byte in the integer holds one pixel's bit. Channel OR combines
-    # the four comparisons, and bit_count counts ink in a column interval.
+def different_color(row, tables):
+    # Each byte in the integer holds one pixel's bit. A difference in
+    # any channel counts as ink, including alpha when supplied.
     mask = 0
-    for channel, table in zip(channels, tables):
-        mask |= int.from_bytes(channel.translate(table), "little")
+    for channel, table in enumerate(tables):
+        mask |= int.from_bytes(row[channel::4].translate(table), "little")
     return mask
 
 
-def ink_span(mask, left, right):
-    if right <= left:
-        return 0
-    return (mask >> (8 * left)) & ((1 << (8 * (right - left))) - 1)
+def column_mask(left, right):
+    """Select the bytes for the half-open pixel interval [left, right)."""
+    return (1 << (8 * right)) - (1 << (8 * left)) if left < right else 0
 
 
-def ink_in(mask, left, right):
-    return ink_span(mask, left, right).bit_count()
+def row_mask(rectangles, y):
+    mask = 0
+    for left, top, right, bottom in rectangles:
+        if top <= y < bottom:
+            mask |= column_mask(left, right)
+    return mask
 
 
 def card_colors(background, tint):
@@ -99,18 +101,6 @@ def card_colors(background, tint):
         return True
 
     return tint, is_card_color
-
-
-def spans_on_row(rectangles, y):
-    """Return the disjoint x intervals covered by rectangles on this row."""
-    spans = sorted((left, right) for left, top, right, bottom in rectangles if top <= y < bottom)
-    merged = []
-    for left, right in spans:
-        if not merged or left > merged[-1][1]:
-            merged.append((left, right))
-        else:
-            merged[-1] = (merged[-1][0], max(right, merged[-1][1]))
-    return merged
 
 
 def page_regions(records, manifest, width, height, scale):
@@ -207,32 +197,39 @@ def check_page_pixels(report, records, manifest, image_path, scale):
     tint_rgb, is_card_color = card_colors(background, rgba_color(tint) if tint is not None else background)
     tint_tables = color_tables(tint_rgb)
     coverage, edges, gutters, bodies = page_regions(records, manifest, width, height, scale)
-    # Margin and gutter findings already have their own severity. Only
-    # unclaimed body ink contributes to the geometry mismatch finding.
-    known = coverage + edges + gutters
+    # Coverage changes only at a rectangle boundary. Reuse the union
+    # masks between boundaries, even when a boundary row itself is blank.
+    boundaries = {0} | {y for _, top, _, bottom in coverage + edges + gutters for y in (top, bottom)}
     edge_rows = [0] * height
     gutter_ink = stray_ink = 0
     body_ink = [0] * len(bodies)
     body_areas = [(hi - lo) * (bottom - top) for _, (lo, top, hi, bottom) in bodies]
     body_thresholds = [max(2, math.ceil(5 * scale**2), math.ceil(0.00015 * area)) for area in body_areas]
     stride = width * 4
+    blank = background * width
     for y in range(height):
+        if y in boundaries:
+            edge_mask = row_mask(edges, y)
+            gutter_mask = row_mask(gutters, y)
+            # Margin and gutter findings already have their own severity.
+            stray_mask = ~(row_mask(coverage, y) | edge_mask | gutter_mask)
         row = rgba[y * stride:(y + 1) * stride]
-        channels = tuple(row[channel::4] for channel in range(4))
-        ink = different_color(channels, background_tables)
+        if row == blank:
+            continue
+        ink = different_color(row, background_tables)
         if not ink:
             continue
-        edge_rows[y] = sum(ink_in(ink, lo, hi) for lo, hi in spans_on_row(edges, y))
-        gutter_ink += sum(ink_in(ink, lo, hi) for lo, hi in spans_on_row(gutters, y))
-        stray_ink += ink.bit_count() - sum(ink_in(ink, lo, hi) for lo, hi in spans_on_row(known, y))
+        edge_rows[y] = (ink & edge_mask).bit_count()
+        gutter_ink += (ink & gutter_mask).bit_count()
+        stray_ink += (ink & stray_mask).bit_count()
         active = [(i, lo, hi) for i, (_, (lo, top, hi, bottom)) in enumerate(bodies)
                   if top <= y < bottom and body_ink[i] < body_thresholds[i]]
         if active:
-            payload = ink & different_color(channels, tint_tables)
+            payload = ink & different_color(row, tint_tables)
             for i, lo, hi in active:
-                candidates = ink_span(payload, lo, hi)
+                candidates = payload & column_mask(lo, hi)
                 while candidates and body_ink[i] < body_thresholds[i]:
-                    pixel_offset = 4 * (lo + ((candidates & -candidates).bit_length() - 1) // 8)
+                    pixel_offset = 4 * (((candidates & -candidates).bit_length() - 1) // 8)
                     if not is_card_color(row[pixel_offset:pixel_offset + 3]):
                         body_ink[i] += 1
                     candidates &= candidates - 1
@@ -287,17 +284,28 @@ def main():
     for item in args.input:
         common += ["--input", item]
 
+    def evaluate():
+        result = run_typst(["eval", *common, "--in", str(source), "--format", "json", META_QUERY])
+        sys.stderr.write(result.stderr)
+        records = check.parse_telemetry(json.loads(result.stdout))
+        if args.save_meta is not None:
+            args.save_meta.write_text(result.stdout, encoding="utf-8")
+        return records
+
     try:
         rules = check.load_rules(args.rules)
-        raw = run_typst(["eval", *common, "--in", str(source), "--format", "json", META_QUERY])
-        records = check.parse_telemetry(json.loads(raw))
-        if args.save_meta is not None:
-            args.save_meta.write_text(raw, encoding="utf-8")
         if args.pixels or args.profile == "agent":
             with tempfile.TemporaryDirectory(prefix="paper-typoster-check-") as temp:
                 temp_dir = Path(temp)
-                run_typst(["compile", *common, "--format", "png", "--ppi", str(args.ppi), str(source),
-                           str(temp_dir / "page-{p}.png")])
+                # Both Typst processes read the same source. Keep diagnostics
+                # in evaluation-then-render order regardless of completion time.
+                with ThreadPoolExecutor(max_workers=1) as worker:
+                    render = worker.submit(run_typst, [
+                        "compile", *common, "--format", "png", "--ppi", str(args.ppi),
+                        str(source), str(temp_dir / "page-{p}.png"),
+                    ])
+                    records = evaluate()
+                    sys.stderr.write(render.result().stderr)
                 pages = {int(path.stem.split("-")[1]): path for path in temp_dir.glob("page-*.png")}
                 if not pages or set(pages) != set(range(1, len(pages) + 1)):
                     raise RuntimeError("Typst did not produce a contiguous set of page PNGs")
@@ -307,7 +315,7 @@ def main():
                     if page in pages:
                         check_page_pixels(report, records, manifest, pages[page], args.ppi / 72)
         else:
-            report = check.check_geometry(records, rules, profile=args.profile)
+            report = check.check_geometry(evaluate(), rules, profile=args.profile)
     except (OSError, RuntimeError, ValueError) as exc:
         return check.report_error(str(exc), args.format)
     return check.finish(report, args)

@@ -71,7 +71,7 @@ pdflatex -halt-on-error -jobname=results-table \
   '\def\TBL{path/to/results-table.tex}\input{tools/wrap_table_standalone.tex}'
 ```
 
-Move the resulting PDF to the poster's figures directory. The [48 × 36 in example](../examples/poster.typ) embeds a bundled table this way. Keep private research assets and source notes in the poster project. Use synthetic or licensed assets in public examples.
+Move the resulting PDF to the poster's figures directory. Both 48 × 36 in examples embed a bundled table in their [shared content](../examples/shared.typ). Keep private research assets and source notes in the poster project. Use synthetic or licensed assets in public examples.
 
 ## Check and revise
 

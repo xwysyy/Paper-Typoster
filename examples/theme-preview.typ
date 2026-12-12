@@ -1,5 +1,5 @@
 #import "../paper-typoster.typ": *
-#import "poster.typ": example-fonts
+#import "shared.typ": example-fonts
 
 #let style-input(key) = {
   let value = sys.inputs.at(key, default: "auto")

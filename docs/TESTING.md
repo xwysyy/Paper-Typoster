@@ -1,6 +1,6 @@
 # Testing Paper-Typoster
 
-Use Typst 0.15.0 and Python 3.11 or newer. The Python checks and PNG tools use the standard library.
+Use Typst 0.15.0 and Python 3.11 or newer. The Python checks and PNG tools work with the standard library. For faster pixel checks, install Pillow in your Python environment with `python3 -m pip install Pillow`. CI exercises both the accelerated and standard library paths.
 
 ## Local checks
 
@@ -15,7 +15,7 @@ scripts/poster-check examples/poster-sunset.typ --input visual-ci=true --profile
 
 The `sky` example uses `clean` and the `sunset` example uses `classic`. Both use the poster font defaults. For each palette, `check-theme-contrast` checks both section heading styles against their backgrounds. It also checks the title, subtitle, affiliation, and conference colors against the darkest gradient stop. Set up the deterministic fonts before running with `visual-ci=true` or comparing a visual baseline. [Fonts and visual maintenance](CUSTOMIZATION.md#fonts-and-language)
 
-The checker evaluates the document once for telemetry, then optionally compiles it to PNGs for physical page count and ink checks. Pixel QA is enabled by `--pixels` under the default human profile and always runs under `--profile agent`. The PNG render uses 48 PPI by default. Use `--save-meta` to retain the input for debugging and `--format json` for a structured report.
+The checker queries the document once for telemetry. Pixel mode runs the query and PNG compilation concurrently to check the physical page count and visible ink. This can raise peak memory use. Pixel QA is enabled by `--pixels` under the default human profile and always runs under `--profile agent`. The PNG render uses 48 PPI by default. Use `--save-meta` to retain the input for debugging and `--format json` for a structured report.
 
 ```bash
 scripts/poster-check examples/poster.typ --pixels --save-meta /tmp/pt-layout.json
@@ -69,12 +69,11 @@ The JSON diagnostic report contains a summary and a `diagnostics` array. Each di
 
 | Path | Coverage |
 | --- | --- |
-| `tests/test_poster_check.py` | Geometry policy, malformed telemetry, and live Typst and pixel checks. |
+| `tests/test_poster_check.py` | Geometry policy, malformed telemetry, expected compiler errors for invalid inputs, and live Typst and pixel checks. |
 | `tests/poster-layout-probe.typ` | Live intentionally imbalanced layout. The agent profile reports the imbalance. |
 | `tests/fixtures/` | Direct custom themes, asymmetric columns, A0, both style presets, standalone tinted titles, local heading overrides, and invalid layouts for pixel QA. |
-| `tests/fixtures/panic/` | Expected compiler failures for bad or missing themes, invalid styles, titles, headers or columns, empty sections or textboxes, invalid metrics, and invalid balance modes. |
 | `tests/test_build_universe_package.py` | Package shape, manifest and README validation, matching README quick starts, and committed-ref behavior in temporary Git repositories. |
-| `tests/test_poster_geometry.py` | Style inheritance, physical bleed with different margins, unchanged title height and grid origin, logo and footer slots, and rule spacing. |
+| `tests/test_poster_geometry.py` | Column balance, style inheritance, physical bleed with different margins, unchanged title height and grid origin, logo and footer slots, and rule spacing. |
 | `tests/test_poster_pixels.py` | Title overflow, margin ink below a tinted title, gutter ink, standalone sections, and card checks. |
 | `tests/test_render_visuals.py` | Visual render command, atomic publication, baseline filenames, and matching README previews. |
 | `tests/visual-baseline/` | Raster references for the two main examples and compact theme cases. |
@@ -82,8 +81,8 @@ The JSON diagnostic report contains a summary and a `diagnostics` array. Each di
 ## Visual comparison
 
 ```bash
-scripts/render-visuals /tmp/pt-visual-check
+scripts/render-visuals --jobs 3 /tmp/pt-visual-check
 scripts/compare-png tests/visual-baseline /tmp/pt-visual-check --diff-dir /tmp/pt-visual-diff
 ```
 
-The comparator checks the file set and rendered pixels. Open the changed pages and diff images to locate any movement, color change, or font substitution. For an intentional change, review the matching CI renders before adopting them. [Baseline and release workflow](CUSTOMIZATION.md#visual-regression-and-previews)
+The renderer defaults to one compiler. Use `--jobs 3` to run up to three compilers concurrently, as in CI. The comparator checks the file set and rendered pixels. Open the changed pages and diff images to locate any movement, color change, or font substitution. For an intentional change, review the matching CI renders before adopting them. [Baseline and release workflow](CUSTOMIZATION.md#visual-regression-and-previews)

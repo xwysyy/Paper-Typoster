@@ -72,7 +72,7 @@ Choose a palette with `theme` and a layout style with `style`. Both styles work 
 
 | `style: "clean"` (default) | `style: "classic"` |
 | --- | --- |
-| ![Sunset with a tinted title and open headings](https://raw.githubusercontent.com/xwysyy/Paper-Typoster/3bda088aff36cdc6da6aaf516862120799208116/assets/preview-sunset-clean.png) | ![Sunset with a plain title and solid section bars](https://raw.githubusercontent.com/xwysyy/Paper-Typoster/3bda088aff36cdc6da6aaf516862120799208116/assets/preview-sunset-classic.png) |
+| ![Sunset with a tinted title and open headings](https://raw.githubusercontent.com/xwysyy/Paper-Typoster/3bda088aff36cdc6da6aaf516862120799208116/tests/visual-baseline/theme-sunset-clean.png) | ![Sunset with a plain title and solid section bars](https://raw.githubusercontent.com/xwysyy/Paper-Typoster/3bda088aff36cdc6da6aaf516862120799208116/tests/visual-baseline/theme-sunset-classic.png) |
 | `title-style: "tinted"` extends a pale gradient to the top and side edges. | `title-style: "plain"` keeps the page background behind the title. |
 | `header-style: "open"` puts a fading rule below each heading. | `header-style: "bar"` sets light text on a solid bar. |
 

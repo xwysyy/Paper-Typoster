@@ -1,5 +1,5 @@
 #import "../paper-typoster.typ": *
-#import "poster.typ": example-fonts, example-title, example-grid
+#import "shared.typ": example-fonts, example-title, example-grid
 
 #show: paper-typoster.with(
   ..example-title,

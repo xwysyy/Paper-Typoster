@@ -37,10 +37,7 @@
 
   // Figure captions and tighter spacing above tables.
   #set figure(gap: 0.45em)
-  #show figure.caption: it => {
-    set text(size: 0.78em, fill: luma(100))
-    it
-  }
+  #show figure.caption: set text(size: 0.78em, fill: luma(100))
 
   #show figure.where(kind: table): set figure.caption(position: top)
   #show figure.where(kind: table): set figure(gap: 0.3em)
@@ -73,26 +70,19 @@
 
   // Links
   #show link: underline
-  #show link: it => {
-    set text(fill: t-sea)
-    it
-  }
+  #show link: set text(fill: t-sea)
 
-  // Match longer operators first. String show rules also match raw text.
-  #let non-code(arrow) = it => context {
-    if text.features.at("PTCG", default: 0) == 1 { it } else { arrow }
+  // Typst transforms -- in markup into an en dash. Match the longest
+  // operator in a single pass and keep the raw marker during measurement.
+  #let arrows = (
+    "<==>": [$arrow.l.r.double.long$], "<=>": [$<=>$],
+    "-->": [$-->$], "–>": [$-->$], "<--": [$<--$], "<–": [$<--$],
+    "==>": [$==>$], "<==": [$arrow.l.double.long$], "|->": [$|->$],
+    "->": [$->$], "<-": [$<-$], "=>": [$=>$], "<=": [$arrow.l.double$],
+  )
+  #show regex(arrows.keys().map(key => key.replace("|", "[|]")).join("|")): it => context {
+    if text.features.at("PTCG", default: 0) == 1 { it } else { arrows.at(it.text) }
   }
-  #show "<==>": non-code([$arrow.l.r.double.long$])
-  #show "<=>": non-code([$<=>$])
-  #show "-->": non-code([$-->$])
-  #show "<--": non-code([$<--$])
-  #show "==>": non-code([$==>$])
-  #show "<==": non-code([$arrow.l.double.long$])
-  #show "|->": non-code([$|->$])
-  #show "->": non-code([$->$])
-  #show "<-": non-code([$<-$])
-  #show "=>": non-code([$=>$])
-  #show "<=": non-code([$arrow.l.double$])
 
   // Seamless header and zebra fills, with theme-toned horizontal rules.
   #set table(
@@ -102,12 +92,7 @@
     fill: (x, y) => if y == 0 { t-sea } else if calc.even(y) { t-skyll } else { none },
   )
   #set table.hline(stroke: 0.5pt + t-sea.lighten(30%))
-  #show table.cell: it => {
-    if it.y == 0 {
-    set text(t-paper, weight: "bold")
-    it
-  } else {it}
-  }
+  #show table.cell.where(y: 0): set text(t-paper, weight: "bold")
 
   #doc
 ]
@@ -115,7 +100,6 @@
 #let info(something, description) = [
   *#something* #h(1fr) *#description*\
 ]
-
 
 // Content that wraps to its slot can be wider at its natural width.
 #let _overflows-x(body, bounded, width) = {
@@ -133,6 +117,7 @@
     let gap = gutter.to-absolute()
     let count = bodies.len()
     let cell-width = (size.width - gap * (count - 1)) / count
+    if cell-width <= 0pt { panic(component + ": gutter leaves no space for the cards") }
     let card(body, height: auto) = block(
       width: cell-width,
       height: height,
@@ -233,7 +218,7 @@
   context {
     let t = _theme-state.get()
     let font = _heading-font-state.get()
-    let tiles = entries.map(entry => layout(size => {
+    let tiles = entries.map(entry => {
       let value(scale) = text(font: font, weight: 700, size: 1.9em * scale, fill: t.sea, entry.value)
       let label = text(font: font, size: 0.95em, entry.label)
       let natural = measure(box(value(1)))
@@ -244,10 +229,12 @@
       if label-size.width <= 0pt or label-size.height <= 0pt {
         panic("metric requires a measurable label")
       }
-      let scale = calc.clamp(size.width / natural.width, 0.6, 1.0)
-      block(below: 0.28em, value(scale))
-      label
-    }))
+      layout(size => {
+        let scale = calc.clamp(size.width / natural.width, 0.6, 1.0)
+        block(below: 0.28em, value(scale))
+        label
+      })
+    })
     _card-row("stat-strip", tiles, gutter, inset, radius, t.skyll)
   }
 }

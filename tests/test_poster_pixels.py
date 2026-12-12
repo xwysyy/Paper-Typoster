@@ -2,6 +2,7 @@
 
 import json
 from pathlib import Path
+import runpy
 import shutil
 import subprocess
 import sys
@@ -9,6 +10,38 @@ import tempfile
 import unittest
 
 ROOT = Path(__file__).resolve().parents[1]
+
+
+class PixelCountTest(unittest.TestCase):
+    def test_overlapping_margins_blank_boundaries_and_alpha_tolerance(self):
+        check_pixels = runpy.run_path(str(ROOT / "scripts/poster-check"))["check_page_pixels"]
+        write_png = runpy.run_path(str(ROOT / "scripts/compare-png"))["write_rgba_png"]
+        page = {
+            "page": 1, "page_width_pt": 30, "page_height_pt": 24, "base_size_pt": 10,
+            "margin_pt": dict.fromkeys(("left", "top", "right", "bottom"), 6),
+            "page_fill_hex": "#ffffff", "skyll_hex": None, "has_footer": False,
+        }
+        section = {
+            "page": 1, "column": None, "title": "Sample",
+            "x_pt": 10, "y_pt": 10, "width_pt": 10, "height_pt": 2,
+            "body_y_pt": 10, "body_height_pt": 2,
+        }
+        records = {"section": [section], "title": [], "layout": []}
+        white, black = bytes([255] * 4), bytes([0, 0, 0, 255])
+        rows = [white * 30] * 24
+        rows[0] = black * 30  # The top corners also belong to the side margins.
+        # Padded section covers x=[8, 22), y=[6, 16). Both boundary rows are blank.
+        rows[7] = white * 4 + black * 22 + white * 4
+        rows[10] = white * 10 + black * 4 + white * 16
+        rows[17] = white * 4 + bytes([255, 255, 255, 238]) * 15 + bytes([255, 255, 255, 239]) * 11
+        report = {"profile": "agent", "diagnostics": []}
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "page.png"
+            write_png(path, 30, 24, b"".join(rows))
+            check_pixels(report, records, page, path, 1)
+        counts = {item["type"]: item["details"]["ink_pixels"] for item in report["diagnostics"]}
+        self.assertEqual(counts, {"edge_ink": 30, "render_telemetry_mismatch": 8 + 15, "hollow_section": 4})
+
 
 POSTER = """
 #import "@preview/paper-typoster:0.2.0": *

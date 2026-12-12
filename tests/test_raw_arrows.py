@@ -30,20 +30,20 @@ POSTER = """\
 )
 
 #poster-grid(columns: 1, poster-section[Operators][
-  #text(fill: rgb("#123456"))[<= -> =>]
+  #text(fill: rgb("#123456"))[<= -> => --> \\<-- <==> |->]
 
-  #text(fill: rgb("#234567"))[`<= -> =>`]
+  #text(fill: rgb("#234567"))[`<= -> => --> <-- <==> |->`]
 
-  #text(fill: rgb("#345678"), raw("<= -> =>", block: true))
+  #text(fill: rgb("#345678"), raw("<= -> => --> <-- <==> |->", block: true))
 
   #context {
     // Mono controls have the same number of characters and should give
     // the same dimensions even before Typst places the raw text.
-    let inline = measure(raw("<= -> =>"))
-    let inline-control = measure(raw("AB CD EF"))
+    let inline = measure(raw("<= -> => --> <-- <==> |->"))
+    let inline-control = measure(raw("AB CD EF GHI JKL MNOP QRS"))
     assert(calc.abs(inline.width - inline-control.width) < 0.01pt)
-    let block = measure(raw("<= -> =>", block: true), width: 300pt)
-    let block-control = measure(raw("AB CD EF", block: true), width: 300pt)
+    let block = measure(raw("<= -> => --> <-- <==> |->", block: true), width: 300pt)
+    let block-control = measure(raw("AB CD EF GHI JKL MNOP QRS", block: true), width: 300pt)
     assert(calc.abs(block.height - block-control.height) < 0.01pt)
   }
 ])
@@ -63,6 +63,6 @@ class RawArrowTest(unittest.TestCase):
                 )
                 self.assertEqual(result.returncode, 0, result.stderr)
                 glyphs = Counter(element.get("fill") for element in ET.parse(output).iterfind(".//{*}use"))
-                self.assertEqual(glyphs["#123456"], 3, "one arrow glyph per prose operator")
-                self.assertEqual(glyphs["#234567"], 6, "two literal glyphs per inline operator")
-                self.assertEqual(glyphs["#345678"], 6, "two literal glyphs per block operator")
+                self.assertEqual(glyphs["#123456"], 7, "one arrow glyph per prose operator")
+                self.assertEqual(glyphs["#234567"], 19, "literal inline code")
+                self.assertEqual(glyphs["#345678"], 19, "literal block code")
