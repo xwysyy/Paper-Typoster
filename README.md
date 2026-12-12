@@ -1,6 +1,6 @@
 # Paper-Typoster
 
-English · [简体中文](https://github.com/xwysyy/Paper-Typoster/blob/91cc3d43b9f41d91803fbefbaefb54d2d76a5ba8/README-zh.md)
+English · [简体中文](https://github.com/xwysyy/Paper-Typoster/blob/6c45cf9542585fdb4909ee69f0adfb50f466d9ba/README-zh.md)
 
 Paper-Typoster makes academic posters in Typst. It measures each section at the width of its candidate column, then chooses column breaks that keep the sections in reading order. The poster exports page, title, grid, and section measurements for layout checks.
 
@@ -10,7 +10,7 @@ Requires Typst 0.15.0. The package has no Typst package dependencies.
 
 ![Sky starter with a tinted title and open section headings](https://raw.githubusercontent.com/xwysyy/Paper-Typoster/3bda088aff36cdc6da6aaf516862120799208116/thumbnail.png)
 
-The three-column `a1-landscape` starter in `template/main.typ` pairs the `sky` palette with the default `clean` style. Full 48 × 36 in conference examples live in [examples](https://github.com/xwysyy/Paper-Typoster/tree/3bda088aff36cdc6da6aaf516862120799208116/examples).
+The three-column `a1-landscape` starter in `template/main.typ` pairs the `sky` palette with the default `clean` style. Full 48 × 36 in conference examples live in [examples](https://github.com/xwysyy/Paper-Typoster/tree/6c45cf9542585fdb4909ee69f0adfb50f466d9ba/examples).
 
 ## Quick start
 
@@ -64,7 +64,7 @@ For an existing project, import the package and put sections into the grid in re
 | `poster-banner` | Add a full-width research question or references strip. |
 | `info`, `red`, `bred`, `yellow`, `byellow` | Set a label with a value or highlight a short span of text. |
 
-The default `48x36` preset is 48 × 36 inches. Additional US sizes are `60x36`, `72x36`, `36x48`, and `24x36`. ISO sizes are `a0`, `a0-landscape`, `a1`, and `a1-landscape`. Set `paper` for custom dimensions and `font`, `heading-font`, or `code-font` to select fonts available in your environment. [Preset dimensions and font defaults](https://github.com/xwysyy/Paper-Typoster/blob/3bda088aff36cdc6da6aaf516862120799208116/docs/CUSTOMIZATION.md)
+The default `48x36` preset is 48 × 36 inches. Additional US sizes are `60x36`, `72x36`, `36x48`, and `24x36`. ISO sizes are `a0`, `a0-landscape`, `a1`, and `a1-landscape`. Set `paper` for custom dimensions and `font`, `heading-font`, or `code-font` to select fonts available in your environment. [Preset dimensions and font defaults](https://github.com/xwysyy/Paper-Typoster/blob/6c45cf9542585fdb4909ee69f0adfb50f466d9ba/docs/CUSTOMIZATION.md)
 
 ## Themes and styles
 
@@ -90,11 +90,11 @@ A custom theme is a dictionary of five required colors.
 
 ## Guides
 
-- [Authoring posters and checking layout](https://github.com/xwysyy/Paper-Typoster/blob/3bda088aff36cdc6da6aaf516862120799208116/docs/AUTHORING.md)
-- [Visual design, column balancing, and telemetry](https://github.com/xwysyy/Paper-Typoster/blob/3bda088aff36cdc6da6aaf516862120799208116/docs/DESIGN.md)
-- [Customization and release staging](https://github.com/xwysyy/Paper-Typoster/blob/3bda088aff36cdc6da6aaf516862120799208116/docs/CUSTOMIZATION.md)
-- [Custom theme prompt](https://github.com/xwysyy/Paper-Typoster/blob/3bda088aff36cdc6da6aaf516862120799208116/docs/THEME-GENERATOR.md)
-- [Tests and visual regression](https://github.com/xwysyy/Paper-Typoster/blob/3bda088aff36cdc6da6aaf516862120799208116/docs/TESTING.md)
+- [Authoring posters and checking layout](https://github.com/xwysyy/Paper-Typoster/blob/6c45cf9542585fdb4909ee69f0adfb50f466d9ba/docs/AUTHORING.md)
+- [Visual design, column balancing, and telemetry](https://github.com/xwysyy/Paper-Typoster/blob/6c45cf9542585fdb4909ee69f0adfb50f466d9ba/docs/DESIGN.md)
+- [Customization and release staging](https://github.com/xwysyy/Paper-Typoster/blob/6c45cf9542585fdb4909ee69f0adfb50f466d9ba/docs/CUSTOMIZATION.md)
+- [Custom theme prompt](https://github.com/xwysyy/Paper-Typoster/blob/6c45cf9542585fdb4909ee69f0adfb50f466d9ba/docs/THEME-GENERATOR.md)
+- [Tests and visual regression](https://github.com/xwysyy/Paper-Typoster/blob/6c45cf9542585fdb4909ee69f0adfb50f466d9ba/docs/TESTING.md)
 
 The palette and typography follow the conventions of [xwysyy-typst 0.5.0](https://github.com/xwysyy/xwysyy-typst/tree/v0.5.0).
 
